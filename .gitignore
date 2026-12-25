@@ -1,0 +1,10 @@
+/backups
+/data
+dist
+node_modules
+.env
+.compose.sha256
+compose.npm.yaml
+compose.override.yaml
+compose.yaml.eigene
+*.tsbuildinfo

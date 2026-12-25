@@ -1,0 +1,57 @@
+{
+  "name": "fairway",
+  "version": "1.0.0",
+  "description": "Schneller Reverse Proxy mit Oberfläche für Domains, Zertifikate und Zugriff",
+  "license": "MIT",
+  "author": "Lunoxia-Studios (https://lunoxia-studio.de)",
+  "homepage": "https://lunoxia-studio.de/fairway/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaximilianGT500/fairway.git"
+  },
+  "bugs": "https://github.com/MaximilianGT500/fairway/issues",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.24"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.ts",
+    "demo": "node server/index.ts --demo",
+    "demo:build": "vite build --config demo/vite.config.ts",
+    "cli": "node --env-file-if-exists=.env server/cli.ts",
+    "leistung": "node leistung/messen.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "check": "tsc -p . && tsc -p web && tsc -p demo",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "hono": "^5.0.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-router": "^1.172.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "buffer": "^6.0.3",
+    "lucide-react": "^1.96.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sql.js": "^1.17.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

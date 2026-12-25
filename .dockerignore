@@ -1,0 +1,10 @@
+*
+!package.json
+!package-lock.json
+!vite.config.ts
+!shared
+!web
+!server
+!test
+!docker/fairway
+!docker/start.sh

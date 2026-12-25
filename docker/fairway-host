@@ -1,0 +1,453 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DIR="${FAIRWAY_DIR:-/opt/fairway}"
+REPO="MaximilianGT500/fairway"
+RAW="${FAIRWAY_RAW:-https://raw.githubusercontent.com/$REPO/main}"
+
+bold=""
+green=""
+yellow=""
+red=""
+reset=""
+if [ -t 1 ]; then
+  bold=$'\033[1m'
+  green=$'\033[32m'
+  yellow=$'\033[33m'
+  red=$'\033[31m'
+  reset=$'\033[0m'
+fi
+
+env_get() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1 || true; }
+
+case "$(env_get FAIRWAY_LANGUAGE)" in
+  en) SPEECH="en" ;;
+  *) SPEECH="de" ;;
+esac
+
+pick() {
+  if [ "$SPEECH" = "en" ] && [ $# -gt 1 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi
+}
+say() { printf '%s\n' "$(pick "$@")"; }
+ok() { printf '%s✓%s %s\n' "$green" "$reset" "$(pick "$@")"; }
+warn() { printf '%s!%s %s\n' "$yellow" "$reset" "$(pick "$@")"; }
+fail() {
+  printf '%s%s%s %s\n' "$red" "$(pick "Fehler:" "Error:")" "$reset" "$(pick "$@")" >&2
+  exit 1
+}
+
+[ "$(id -u)" -eq 0 ] || fail "Starte den Befehl mit sudo, zum Beispiel: sudo fairway ${1:-help}" "Run the command with sudo, for example: sudo fairway ${1:-help}"
+[ -f "$DIR/compose.yaml" ] || fail "In $DIR liegt keine Installation von Fairway." "There is no installation of Fairway in $DIR."
+command -v docker >/dev/null 2>&1 || fail "Docker fehlt auf diesem Server." "Docker is missing on this server."
+
+compose() { (cd "$DIR" && docker compose "$@"); }
+
+env_set() {
+  local key="$1" value="$2" file="$DIR/.env"
+  if grep -q "^${key}=" "$file"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+  elif grep -q "^# ${key}=" "$file"; then
+    sed -i "0,/^# ${key}=.*/s|^# ${key}=.*|${key}=${value}|" "$file"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$file"
+  fi
+}
+
+agree() {
+  local answer=""
+  printf '%s ' "$(pick "$1 (j/n)" "$2 (y/n)")"
+  IFS= read -r answer || answer=""
+  case "$answer" in j | J | ja | Ja | y | Y | yes | Yes) return 0 ;; *) return 1 ;; esac
+}
+
+own_id() { compose ps -q fairway 2>/dev/null | head -n 1; }
+
+state() {
+  local id
+  id="$(own_id)"
+  if [ -z "$id" ]; then
+    printf 'stopped'
+    return 0
+  fi
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || printf 'unknown'
+}
+
+running() {
+  [ "$(state)" = "healthy" ] || fail "Fairway läuft gerade nicht. Starte es mit: sudo fairway start" "Fairway is not running right now. Start it with: sudo fairway start"
+}
+
+is_ready() {
+  local _
+  for _ in $(seq 1 "$1"); do
+    if [ "$(state)" = "healthy" ]; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+wait_ready() {
+  if is_ready 60; then return 0; fi
+  compose logs --tail=20 fairway
+  fail "Fairway ist nicht hochgekommen, die letzten Zeilen aus dem Protokoll stehen oben." "Fairway did not come up, the last lines of the log are above."
+}
+
+http_port() { env_get HTTP_PORT | grep . || printf '80'; }
+https_port() { env_get HTTPS_PORT | grep . || printf '443'; }
+
+address() {
+  local bind port
+  bind="$(env_get FAIRWAY_BIND)"
+  port="$(env_get FAIRWAY_PORT)"
+  case "${bind:-127.0.0.1}" in
+    0.0.0.0 | ::) bind="$(hostname -I 2>/dev/null | awk '{ print $1 }')" ;;
+  esac
+  printf 'http://%s:%s' "${bind:-127.0.0.1}" "${port:-8098}"
+}
+
+inside() {
+  local flags=(-T)
+  if [ -t 0 ] && [ -t 1 ]; then flags=(); fi
+  if [ -n "$(own_id)" ]; then
+    compose exec "${flags[@]}" fairway fairway "$@"
+  else
+    compose run --rm --no-deps --name fairway-cli "${flags[@]}" fairway fairway "$@"
+  fi
+}
+
+code() {
+  local found
+  running
+  if found="$(compose exec -T fairway fairway code 2>/dev/null </dev/null | tr -d '\r')" && [ -n "$found" ]; then
+    say "Einrichtungscode: $bold$found$reset" "Setup code: $bold$found$reset"
+    say "Adresse: $(address)" "Address: $(address)"
+  else
+    say "Fairway ist schon eingerichtet. Ein vergessenes Passwort setzt du zurück mit: sudo fairway password <E-Mail>" \
+      "Fairway is already set up. Reset a forgotten password with: sudo fairway password <e-mail>"
+  fi
+}
+
+status() {
+  local current newest state size
+  state="$(state)"
+  case "$state" in
+    healthy) ok "Fairway läuft" "Fairway is running" ;;
+    stopped) warn "Fairway ist angehalten, starte es mit: sudo fairway start" "Fairway is stopped, start it with: sudo fairway start" ;;
+    *) warn "Fairway meldet den Zustand $state, mehr zeigt: sudo fairway logs" "Fairway reports the state $state, for details see: sudo fairway logs" ;;
+  esac
+  say "  Oberfläche  $(address)" "  Interface  $(address)"
+  say "  Besucher    Port $(http_port) und $(https_port)" "  Visitors   ports $(http_port) and $(https_port)"
+  if [ "$state" = "healthy" ]; then
+    current="$(inside version </dev/null | tr -d '\r')"
+    say "  Version     $current" "  Version    $current"
+    size="$(compose exec -T fairway du -sh /data 2>/dev/null </dev/null | awk '{ print $1 }' || true)"
+    say "  Daten       ${size:-?}" "  Data       ${size:-?}"
+    newest="$(curl -fsSL --max-time 5 "$RAW/package.json" 2>/dev/null | sed -n 's/^ *"version": "\([0-9.]*\)".*/\1/p' || true)"
+    if [ -n "$newest" ] && [ "$newest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$newest" | sort -V | tail -n 1)" = "$newest" ]; then
+      warn "Version $newest ist da, einspielen mit: sudo fairway update" "Version $newest is out, install it with: sudo fairway update"
+    fi
+  fi
+  say "  Ordner      $DIR" "  Folder     $DIR"
+}
+
+update() {
+  local script
+  if [ -f "$DIR/Dockerfile" ]; then
+    if [ -d "$DIR/.git" ]; then
+      git -C "$DIR" pull --ff-only
+      exec bash "$DIR/install.sh" --update --dir "$DIR"
+    fi
+    fail "Fairway läuft hier aus dem Quellcode. Spiel die neuen Dateien in $DIR ein und starte dann: sudo bash $DIR/install.sh --update" \
+      "Fairway runs from source code here. Put the new files into $DIR and then run: sudo bash $DIR/install.sh --update"
+  fi
+  script="$(mktemp)"
+  curl -fsSL --retry 3 --max-time 60 "$RAW/install.sh" -o "$script" ||
+    fail "Das Installationsskript ließ sich nicht von GitHub laden." "The installation script could not be downloaded from GitHub."
+  bash "$script" --update --dir "$DIR"
+  rm -f "$script"
+}
+
+holds_data() {
+  local list
+  list="$(tar -tf "$1" 2>/dev/null)" || return 1
+  case "$list" in *fairway.db*) return 0 ;; *) return 1 ;; esac
+}
+
+backup() {
+  local dir="${1:-$DIR/backups}" base
+  running
+  umask 077
+  mkdir -p "$dir"
+  dir="$(cd "$dir" && pwd)"
+  base="$dir/fairway-$(date +%Y-%m-%d-%H%M%S).tar"
+  if ! compose exec -T fairway fairway backup </dev/null | gunzip >"$base" || ! holds_data "$base"; then
+    rm -f "$base"
+    fail "Die Sicherung hat nicht geklappt." "The backup failed."
+  fi
+  if [ -f "$DIR/.env" ]; then tar -rf "$base" -C "$DIR" .env; fi
+  gzip "$base"
+  ok "Gesichert in $base.gz ($(du -h "$base.gz" | awk '{ print $1 }'))" "Backed up to $base.gz ($(du -h "$base.gz" | awk '{ print $1 }'))"
+  say "Darin stecken auch die privaten Schlüssel deiner Zertifikate. Bewahr die Datei gut auf." \
+    "It also holds the private keys of your certificates. Keep the file in a safe place."
+}
+
+restore() {
+  local file="${1:-}" done=0
+  [ -n "$file" ] || fail "Nenne die Sicherung, zum Beispiel: sudo fairway restore $DIR/backups/fairway-2026-12-24-120000.tar.gz" \
+    "Name the backup, for example: sudo fairway restore $DIR/backups/fairway-2026-12-24-120000.tar.gz"
+  [ -f "$file" ] || fail "Die Datei $file gibt es nicht." "There is no file $file."
+  file="$(cd "$(dirname "$file")" && pwd)/$(basename "$file")"
+  agree "Fairway anhalten und den Stand aus $(basename "$file") einspielen? Deine Hosts sind so lange nicht erreichbar." \
+    "Stop Fairway and restore the state from $(basename "$file")? Your hosts are not reachable meanwhile." ||
+    fail "Abgebrochen, es wurde nichts verändert." "Cancelled, nothing was changed."
+  compose stop fairway
+  if compose run --rm --no-deps -T --name fairway-cli fairway fairway restore <"$file"; then done=1; fi
+  compose up -d
+  wait_ready
+  [ "$done" -eq 1 ] || fail "Die Sicherung ließ sich nicht einspielen, Fairway läuft mit dem bisherigen Stand weiter." \
+    "The backup could not be restored, Fairway keeps running with the previous state."
+  ok "Fairway läuft mit dem Stand aus der Sicherung" "Fairway is running with the state from the backup"
+}
+
+NETWORKS=()
+PORTS=""
+WORK=""
+trap 'if [ -n "$WORK" ]; then rm -rf "$WORK"; fi' EXIT
+
+find_npm() {
+  local list
+  mapfile -t list < <(docker ps -aq)
+  [ "${#list[@]}" -gt 0 ] || return 0
+  docker inspect -f '{{.State.Status}} {{.Id}} {{.Config.Image}}' "${list[@]}" | awk '
+    tolower($3) ~ /nginx-?proxy-?manager/ { if ($1 == "running" && !up) up = $2; else if (!down) down = $2 }
+    END { print up ? up : down }'
+}
+
+pack_npm() {
+  local data="" keys="" folder args=()
+  for folder in "$@"; do
+    if [ -z "$data" ] && [ -f "$folder/database.sqlite" ]; then data="$folder"; fi
+    if [ -z "$keys" ] && [ -d "$folder/live" ]; then keys="$folder"; fi
+  done
+  [ -n "$data" ] || return 1
+  args=(-C "$data" database.sqlite)
+  if [ -n "$keys" ]; then
+    args+=(-C "$keys" live)
+    if [ -d "$keys/archive" ]; then args+=(archive); fi
+  fi
+  tar -cf "$WORK/npm.tar" "${args[@]}"
+}
+
+networks_of() {
+  local name
+  while read -r name; do
+    case "$name" in "" | bridge | host | none | fairway) continue ;; esac
+    NETWORKS+=("$name")
+  done < <(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{"\n"}}{{end}}' "$1")
+}
+
+join_networks() {
+  local name id
+  id="$(own_id)"
+  for name in "${NETWORKS[@]}"; do docker network connect "$name" "$id" 2>/dev/null || true; done
+}
+
+write_extra() {
+  local file="$DIR/compose.npm.yaml" ports="$1" files name port
+  if [ "${#NETWORKS[@]}" -eq 0 ] && [ -z "$ports" ]; then return 0; fi
+  {
+    printf 'services:\n  fairway:\n'
+    if [ "${#NETWORKS[@]}" -gt 0 ]; then printf '    networks:\n      - default\n' && printf '      - %s\n' "${NETWORKS[@]}"; fi
+    if [ -n "$ports" ]; then
+      printf '    ports:\n'
+      for port in $ports; do printf "      - '%s:%s'\n" "$port" "$port"; done
+    fi
+    if [ "${#NETWORKS[@]}" -gt 0 ]; then
+      printf '\nnetworks:\n'
+      for name in "${NETWORKS[@]}"; do printf '  %s:\n    external: true\n' "$name"; done
+    fi
+  } >"$file"
+  files="$(env_get COMPOSE_FILE)"
+  case ":$files:" in
+    *:compose.npm.yaml:*) ;;
+    ::)
+      files="compose.yaml:compose.npm.yaml"
+      if [ -f "$DIR/compose.override.yaml" ]; then files="$files:compose.override.yaml"; fi
+      env_set COMPOSE_FILE "$files"
+      ;;
+    *) env_set COMPOSE_FILE "$files:compose.npm.yaml" ;;
+  esac
+}
+
+take_ports() {
+  local id="$1" name="$2" policy
+  if [ "$(http_port)" = "80" ] && [ "$(https_port)" = "443" ]; then return 0; fi
+  say "" ""
+  say "$name nimmt gerade noch die Besucher an, Fairway läuft daneben auf Port $(http_port) und $(https_port)." \
+    "$name still takes the visitors, Fairway runs next to it on ports $(http_port) and $(https_port)."
+  if ! agree "$name anhalten und Fairway auf Port 80 und 443 legen? Klappt etwas nicht, läuft $name gleich wieder." \
+    "Stop $name and put Fairway on ports 80 and 443? If something fails, $name starts again right away."; then
+    say "Dann später: sudo fairway import fragt dich wieder." "Later then: sudo fairway import asks you again."
+    return 0
+  fi
+  policy="$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id")"
+  cp -p "$DIR/.env" "$WORK/env"
+  if [ -f "$DIR/compose.npm.yaml" ]; then cp -p "$DIR/compose.npm.yaml" "$WORK/extra"; fi
+  docker update --restart=no "$id" >/dev/null
+  docker stop "$id" >/dev/null
+  env_set HTTP_PORT 80
+  env_set HTTPS_PORT 443
+  write_extra "$PORTS"
+  if compose up -d && is_ready 90; then
+    ok "Fairway nimmt jetzt alle Besucher an" "Fairway takes all visitors now"
+    say "$name steht angehalten daneben. Zurück geht es jederzeit mit:" "$name is stopped next to it. You can go back at any time with:"
+    printf '  sudo fairway stop && sudo docker start %s\n' "$name"
+    return 0
+  fi
+  cp -p "$WORK/env" "$DIR/.env"
+  if [ -f "$WORK/extra" ]; then cp -p "$WORK/extra" "$DIR/compose.npm.yaml"; else rm -f "$DIR/compose.npm.yaml"; fi
+  compose stop fairway || true
+  docker update --restart="${policy:-no}" "$id" >/dev/null
+  docker start "$id" >/dev/null
+  compose up -d || true
+  fail "Fairway kam auf Port 80 und 443 nicht hoch. $name läuft wieder wie vorher, deine Hosts sind schon übernommen." \
+    "Fairway did not come up on ports 80 and 443. $name runs again as before, your hosts are already taken over."
+}
+
+import() {
+  local given="${1:-}" id="" name="" folders=() source answer draft
+  running
+  WORK="$(mktemp -d)"
+  chmod 700 "$WORK"
+  if [ -f "$given" ]; then
+    cp "$given" "$WORK/npm.tar"
+  else
+    if [ -n "$given" ]; then
+      [ -d "$given" ] || fail "$given gibt es nicht." "There is no $given."
+      folders=("$given" "$given/data" "$given/letsencrypt")
+    else
+      id="$(find_npm)"
+      [ -n "$id" ] || fail "Auf diesem Server läuft kein NginxProxyManager in Docker. Nenne seinen Ordner: sudo fairway import /pfad/zum/ordner" \
+        "There is no NginxProxyManager in Docker on this server. Name its folder: sudo fairway import /path/to/folder"
+      name="$(docker inspect -f '{{.Name}}' "$id" | sed 's|^/||')"
+      ok "Gefunden: $name" "Found: $name"
+      while read -r source; do
+        if [ -n "$source" ]; then folders+=("$source" "$source/letsencrypt"); fi
+      done < <(docker inspect -f '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' "$id")
+      networks_of "$id"
+    fi
+    pack_npm "${folders[@]}" ||
+      fail "Dort liegt keine database.sqlite. Speichert dein NginxProxyManager in MySQL oder PostgreSQL, übernimm ihn im Browser: Hosts, Importieren, Über die Adresse." \
+        "There is no database.sqlite. If your NginxProxyManager stores its data in MySQL or PostgreSQL, take it over in the browser: Hosts, Importieren, Über die Adresse."
+  fi
+  say "" ""
+  answer="$(compose exec -T fairway fairway import <"$WORK/npm.tar" | tr -d '\r')" || fail "Das ließ sich nicht einlesen." "That could not be read."
+  draft="$(printf '%s\n' "$answer" | sed -n 's/^id=//p')"
+  PORTS="$(printf '%s\n' "$answer" | sed -n 's/^ports=//p')"
+  if [ -n "$draft" ]; then
+    if [ "${#NETWORKS[@]}" -gt 0 ]; then
+      say "Fairway kommt dafür in dieselben Docker-Netze: ${NETWORKS[*]}" "Fairway joins the same Docker networks for that: ${NETWORKS[*]}"
+    fi
+    say "" ""
+    agree "So übernehmen?" "Take it over like this?" || fail "Abgebrochen, es wurde nichts verändert." "Cancelled, nothing was changed."
+    if [ "${#NETWORKS[@]}" -gt 0 ]; then
+      join_networks
+      write_extra ""
+    fi
+    compose exec -T fairway fairway import --take "$draft" </dev/null
+  fi
+  if [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Status}}' "$id")" = "running" ]; then
+    take_ports "$id" "$name"
+  elif [ -n "$PORTS" ]; then
+    warn "Gib für die Streams noch diese Ports in der compose.override.yaml frei: $PORTS" "For the streams, publish these ports in compose.override.yaml as well: $PORTS"
+  fi
+}
+
+domain() {
+  running
+  compose exec -T fairway fairway domain "$@" </dev/null
+  say "Das Zertifikat holt Fairway selbst, sobald die Domain auf diesen Server zeigt." "Fairway fetches the certificate itself as soon as the domain points to this server."
+}
+
+edit_env() {
+  local editor="${EDITOR:-}" before
+  if [ -z "$editor" ]; then
+    for editor in nano vim vi; do if command -v "$editor" >/dev/null 2>&1; then break; fi; done
+  fi
+  touch "$DIR/.env"
+  before="$(sha256sum "$DIR/.env")"
+  $editor "$DIR/.env"
+  if [ "$before" = "$(sha256sum "$DIR/.env")" ]; then
+    say "Nichts geändert." "Nothing changed."
+    return 0
+  fi
+  compose config --quiet || fail "Die .env enthält einen Fehler, siehe oben. Fairway läuft unverändert weiter." "The .env contains an error, see above. Fairway keeps running unchanged."
+  compose up -d --remove-orphans
+  wait_ready
+  ok "Die Änderungen gelten jetzt" "The changes are active now"
+}
+
+uninstall() {
+  local project kept
+  agree "Fairway von diesem Server entfernen? Deine Hosts sind dann nicht mehr erreichbar, die Daten bleiben vorerst." \
+    "Remove Fairway from this server? Your hosts will no longer be reachable, the data stays for now." || fail "Abgebrochen." "Cancelled."
+  project="$(compose config --format json | tr -d '\n' | sed -n 's/^{ *"name": *"\([^"]*\)".*/\1/p')"
+  kept="$(docker volume ls -q --filter "label=com.docker.compose.project=${project:-fairway}" | grep -E '_data$' | tr '\n' ' ' || true)"
+  compose down --remove-orphans
+  rm -f "$0"
+  ok "Fairway ist entfernt" "Fairway is removed"
+  say "Einstellungen und Daten liegen noch auf dem Server. Endgültig löschst du sie mit:" "Settings and data are still on the server. Delete them for good with:"
+  printf '  docker volume rm %s\n  rm -r %s\n' "${kept:-fairway_data }" "$DIR"
+}
+
+entry() { printf '  %-32s%s\n' "$1" "$(pick "$2" "$3")"; }
+
+help() {
+  printf '%s%s%s\n\n' "$bold" "$(pick "Fairway auf diesem Server" "Fairway on this server")" "$reset"
+  entry "fairway status" "Zustand, Version und Adresse" "State, version and address"
+  entry "fairway logs" "Protokoll mitlesen" "Follow the log"
+  entry "fairway start | stop" "Fairway starten oder anhalten" "Start or stop Fairway"
+  entry "fairway restart" "Fairway neu starten" "Restart Fairway"
+  entry "fairway env" "Einstellungen in der .env ändern und übernehmen" "Change the settings in .env and apply them"
+  entry "fairway update" "Daten sichern und auf die neueste Version aktualisieren" "Back up the data and update to the newest version"
+  entry "fairway import [$(pick ordner folder)]" "Einen NginxProxyManager übernehmen" "Take over an NginxProxyManager"
+  entry "fairway domain <name>" "Die Oberfläche unter einer Domain erreichbar machen" "Make the interface reachable at a domain"
+  entry "fairway backup [$(pick ordner folder)]" "Daten sichern, Fairway läuft dabei weiter" "Back up the data while Fairway keeps running"
+  entry "fairway restore <$(pick datei file)>" "Eine Sicherung einspielen" "Restore a backup"
+  entry "fairway code" "Einrichtungscode für den ersten Zugang" "Setup code for the first account"
+  entry "fairway users" "Alle Zugänge anzeigen" "List all accounts"
+  entry "fairway password <$(pick E-Mail e-mail)>" "Ein vergessenes Passwort zurücksetzen" "Reset a forgotten password"
+  entry "fairway unban [$(pick adresse address)]" "Gesperrte Adressen zeigen oder eine freigeben" "Show blocked addresses or release one"
+  entry "fairway uninstall" "Fairway entfernen, die Daten bleiben" "Remove Fairway, the data stays"
+}
+
+command="${1:-help}"
+if [ $# -gt 0 ]; then shift; fi
+case "$command" in
+  status) status ;;
+  logs)
+    cd "$DIR"
+    exec docker compose logs -f --tail=200 "${@:-fairway}"
+    ;;
+  start)
+    compose up -d
+    wait_ready
+    ok "Fairway läuft, die Oberfläche liegt unter $(address)" "Fairway is running, the interface is at $(address)"
+    ;;
+  stop) compose stop ;;
+  restart)
+    compose restart fairway
+    wait_ready
+    ok "Fairway läuft, die Oberfläche liegt unter $(address)" "Fairway is running, the interface is at $(address)"
+    ;;
+  env) edit_env ;;
+  update) update ;;
+  import) import "$@" ;;
+  domain) domain "$@" ;;
+  backup) backup "$@" ;;
+  restore) restore "$@" ;;
+  code) code ;;
+  users | password | unban | version) inside "$command" "$@" ;;
+  uninstall) uninstall ;;
+  help | --help | -h) help ;;
+  *) fail "Den Befehl $command gibt es nicht. Alle Befehle zeigt: sudo fairway help" "There is no command $command. All commands are listed by: sudo fairway help" ;;
+esac
