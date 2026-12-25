@@ -437,6 +437,7 @@ export function baseConfig({ hosts, streams, settings }: Wishes, around: Surroun
             `http-error status ${code} content-type ${quote('text/html; charset=utf-8')} lf-file ${places.page(String(code))} hdr cache-control no-store${code === 429 || code === 503 ? ' hdr retry-after 10' : ''}`,
         ),
         'option dontlognull',
+        'option idle-close-on-response',
         'option splice-auto',
         'option persist',
         'no option redispatch',

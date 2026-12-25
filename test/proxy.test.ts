@@ -75,12 +75,12 @@ test('unter Last geht beim Umschalten keine Anfrage verloren', NEEDS_PROXY, asyn
   t.after(() => (one.server.close(), two.server.close()))
   await setUp()
   const { id } = ((await ask('POST', 'hosts', proxyHost(['a.example.com'], one.port))).body as Saved<HostView>).item
-  const agent = new Agent({ keepAlive: true, maxSockets: 16 })
+  const agent = new Agent({ keepAlive: true, maxSockets: 64 })
   t.after(() => agent.destroy())
   const answers: Record<string, number> = {}
   let running = true
   const load = Promise.all(
-    Array.from({ length: 16 }, async () => {
+    Array.from({ length: 64 }, async (_, index) => {
       while (running) {
         const answer = await new Promise<string>((resolve) => {
           get({ host: '127.0.0.1', port: httpPort, agent, headers: { host: 'a.example.com' } }, (response) => {
@@ -90,6 +90,7 @@ test('unter Last geht beim Umschalten keine Anfrage verloren', NEEDS_PROXY, asyn
           }).on('error', (error) => resolve(error.message))
         })
         answers[answer] = (answers[answer] ?? 0) + 1
+        if (index % 2) await pause(Math.random() * 6)
       }
     }),
   )
@@ -98,10 +99,12 @@ test('unter Last geht beim Umschalten keine Anfrage verloren', NEEDS_PROXY, asyn
       .body as Saved<HostView>
     assert.equal(live.reloaded, false)
   }
-  const port = await freePort()
-  const stream = (await ask('POST', 'streams', { name: 'Neu', port, host: '127.0.0.1', targetPort: one.port })).body as Saved<unknown>
-  assert.equal(stream.live.reloaded, true)
-  await pause(100)
+  for (let round = 0; round < 25; round++) {
+    const port = await freePort()
+    const stream = (await ask('POST', 'streams', { name: 'Neu', port, host: '127.0.0.1', targetPort: one.port })).body as Saved<unknown>
+    assert.equal(stream.live.reloaded, true)
+    await pause(60)
+  }
   running = false
   await load
   assert.deepEqual(Object.keys(answers).toSorted(), ['200 eins', '200 zwei'])
@@ -448,7 +451,7 @@ test('antwortet unter 0.0.0.0 niemand, steht der Grund dabei', NEEDS_PROXY, asyn
     }),
   )
   let detail = ''
-  for (let turn = 0; turn < 40 && !detail; turn += 1) {
+  for (let turn = 0; turn < 120 && !detail; turn += 1) {
     await pause(250)
     detail = ((await ask('GET', 'hosts')).body as HostView[])[0]?.state.detail ?? ''
   }

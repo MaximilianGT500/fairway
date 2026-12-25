@@ -13,6 +13,7 @@ Mit `0.0.0.0` als Ziel erreichst du jetzt Dienste, die direkt auf deinem Server 
 
 ### Behoben
 
+- Legst du einen Stream an oder änderst du etwas anderes, für das HAProxy neu lädt, geht keine Anfrage mehr verloren. Vorher brach unter Last selten eine ab, wenn sie über eine schon offene Verbindung kam
 - Scheitert beim Update der Umzug aus dem alten Docker-Volume, kommt auch die bisherige `compose.yaml` zurück. Vorher konnte Fairway beim nächsten Start mit einem leeren Ordner beginnen
 
 ### Update
