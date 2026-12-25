@@ -61,11 +61,11 @@ COPY package.json ./
 COPY shared ./shared
 COPY server ./server
 COPY docker/start.sh ./docker/start.sh
-COPY --chmod=755 docker/fairway /usr/local/bin/fairway
+COPY --chmod=755 docker/fairway docker/entrypoint.sh /usr/local/bin/
 USER node
-VOLUME /data
 EXPOSE 80 443 443/udp 8098
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
   CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT || 8098}/healthz`).then((reply) => process.exit(reply.ok ? 0 : 1), () => process.exit(1))"]
+ENTRYPOINT ["entrypoint.sh"]
 CMD ["sh", "docker/start.sh"]

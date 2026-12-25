@@ -17,14 +17,16 @@ Fairway entscheidet bei jedem Besucher, ob er durchdarf, bevor dein Dienst etwas
 
 Öffne **Hosts**, wähl einen Host und klick auf **Bearbeiten**. Dort gibt es den Abschnitt **Schutz**.
 
-| Einstellung                    | Was sie tut                                                                                                            |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| **KI-Crawler**                 | Weist Bots ab, die Texte fürs Training sammeln, oder auch die für KI-Suche und Assistenten                             |
-| **Browser prüfen**             | Lässt Besucher erst eine kleine Rechenaufgabe lösen, entweder nur verdächtige oder alle                                |
-| **Datensammler abweisen**      | Hält Werkzeuge für Suchmaschinenwerbung, Preisvergleiche und Adresssammler draußen                                     |
-| **Bekannte Angriffe abweisen** | Sperrt Zugriffe auf Dateien wie `.env`, typische SQL-Injection und bekannte Scanner                                    |
-| **Anfragen begrenzen**         | Erlaubt jedem Besucher nur so viele Anfragen in 10 Sekunden, wie du angibst. Danach sieht er kurz einen Hinweis        |
-| **Sicherheits-Header setzen**  | Verbietet Browsern, Dateitypen zu raten und die Seite fremd einzubetten, und verrät nicht mehr, womit der Dienst läuft |
+| Einstellung                    | Was sie tut                                                                                                                        |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **KI-Crawler**                 | Weist Bots ab, die Texte fürs Training sammeln, oder auch die für KI-Suche und Assistenten                                         |
+| **Browser prüfen**             | Lässt Besucher erst eine kleine Rechenaufgabe lösen, entweder nur verdächtige oder alle                                            |
+| **Datensammler abweisen**      | Hält Werkzeuge für Suchmaschinenwerbung, Preisvergleiche und Adresssammler draußen                                                 |
+| **Bekannte Angriffe abweisen** | Sperrt Zugriffe auf Dateien wie `.env`, typische SQL-Injection und bekannte Scanner                                                |
+| **Anfragen begrenzen**         | Erlaubt jedem Besucher nur so viele Anfragen in 10 Sekunden, wie du angibst. Danach sieht er kurz einen Hinweis                    |
+| **Sicherheits-Header setzen**  | Verbietet Browsern, Dateitypen zu raten und die Seite fremd einzubetten, und verrät nicht mehr, welcher Webserver im Dienst steckt |
+
+Den Header `X-Powered-By` setzt Fairway immer auf `Fairway`, auch ohne diese Einstellungen. Was der Dienst selbst hineinschreibt, bekommt niemand zu sehen.
 
 Für eine normale Website sind **Nur Training abweisen**, **Verdächtige** prüfen, **Datensammler** und **Bekannte Angriffe** ein guter Anfang.
 

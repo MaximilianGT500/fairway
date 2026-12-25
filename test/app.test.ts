@@ -64,6 +64,7 @@ test('die Gesundheitsprüfung meldet, wenn kein Proxy läuft', async (t) => {
   const { fairway } = await openWorld(t, { start: false })
   const response = await fairway.app.request('/healthz')
   assert.deepEqual([response.status, await response.json()], [503, { ok: false }])
+  assert.equal(response.headers.get('x-powered-by'), 'Fairway')
 })
 
 test('hinter dem eigenen Proxy zählt beim Anmelden die Adresse des Besuchers', async (t) => {

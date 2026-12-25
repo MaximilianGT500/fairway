@@ -55,7 +55,7 @@ jobs:
 
       - name: Skripte prüfen
         run: |
-          shellcheck install.sh docker/fairway docker/fairway-host docker/start.sh
+          shellcheck install.sh docker/fairway docker/fairway-host docker/entrypoint.sh docker/start.sh
           bash install.sh --lang de --help
           bash install.sh --lang en --help
           sudo bash install.sh --check --yes

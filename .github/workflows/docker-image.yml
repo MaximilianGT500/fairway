@@ -80,23 +80,28 @@ jobs:
       - name: Start im Container prüfen
         run: |
           docker image ls fairway:test --format 'Größe: {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
-          docker run -d --name fairway-test --init --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-            -v fairway-test:/data -p 127.0.0.1:8098:8098 -p 127.0.0.1:80:80 fairway:test
+          docker tag fairway:test "$IMAGE:pruefung"
+          export FAIRWAY_TAG=pruefung
+          docker compose up -d --no-build
           for _ in $(seq 1 60); do
-            if [ "$(docker inspect -f '{{.State.Health.Status}}' fairway-test)" = "healthy" ]; then
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' fairway)" = "healthy" ]; then
               curl -fsS http://127.0.0.1:8098/healthz
               curl -sS -H 'Host: unbekannt.example.com' http://127.0.0.1/ | grep 'noch nichts eingerichtet'
-              docker exec fairway-test fairway code
-              docker exec fairway-test fairway users
-              docker exec fairway-test fairway backup >sicherung.tar.gz
+              curl -sSI -H 'Host: unbekannt.example.com' http://127.0.0.1/ | grep -i 'x-powered-by: Fairway'
+              docker compose exec -T fairway fairway code
+              docker compose exec -T fairway fairway users
+              docker compose exec -T fairway fairway backup >sicherung.tar.gz
               tar -tzf sicherung.tar.gz
-              docker stop fairway-test
-              docker run --rm -i --read-only --tmpfs /tmp --cap-drop ALL -v fairway-test:/data fairway:test fairway restore <sicherung.tar.gz
+              docker compose stop
+              sudo test "$(sudo find data ! -uid 1000 | wc -l)" -eq 0
+              docker compose run --rm --no-deps -T fairway fairway restore <sicherung.tar.gz
+              test -z "$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}' fairway)"
+              docker compose down
               exit 0
             fi
             sleep 1
           done
-          docker logs fairway-test
+          docker compose logs
           exit 1
 
       - name: Tags bestimmen

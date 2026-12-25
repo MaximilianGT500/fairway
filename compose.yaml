@@ -5,6 +5,7 @@ services:
     container_name: fairway
     restart: unless-stopped
     init: true
+    user: '0:0'
     environment:
       HOST: 0.0.0.0
       PORT: 8098
@@ -20,7 +21,7 @@ services:
       - ${HTTPS_PORT:-443}:${HTTPS_PORT:-443}/udp
       - ${FAIRWAY_BIND:-127.0.0.1}:${FAIRWAY_PORT:-8098}:8098
     volumes:
-      - data:/data
+      - ./data:/data
     extra_hosts:
       - host.docker.internal:host-gateway
     read_only: true
@@ -28,6 +29,12 @@ services:
       - /tmp
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 20s
@@ -40,6 +47,3 @@ services:
 networks:
   default:
     name: fairway
-
-volumes:
-  data:

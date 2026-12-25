@@ -102,7 +102,9 @@ Ohne Adresse zeigt der Befehl alle Sperren. Trag dein Netz danach unter **Schutz
 
 ## Was Fairway speichert und wie lange
 
-Alles liegt in einer Datei im Volume `fairway_data`, mit SQLite.
+Alles liegt im Ordner `data` neben der `compose.yaml`, mit dem Installationsskript also in `/opt/fairway/data`. Die Datenbank ist eine einzige Datei, `fairway.db`, mit SQLite. Der Ordner gehört dem Benutzer 1000, unter dem Fairway im Container läuft. Docker-Volumes benutzt Fairway nicht.
+
+Kopier `fairway.db` nicht, während Fairway läuft, sonst fehlt womöglich das Neueste. Nimm dafür [`fairway backup`](#sichern-und-wiederherstellen).
 
 | Was                                        | Wie lange                            |
 | ------------------------------------------ | ------------------------------------ |

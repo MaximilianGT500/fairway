@@ -233,7 +233,6 @@ export function watchAnswers({ page }: ShieldPlaces, uses: Uses, { banAfter }: S
           `http-response set-header referrer-policy strict-origin-when-cross-origin if ${has('harden')} !{ res.hdr(referrer-policy) -m found }`,
           `http-response set-header x-frame-options SAMEORIGIN if ${has('harden')} !{ res.hdr(x-frame-options) -m found } !{ res.hdr(content-security-policy) -m sub frame-ancestors }`,
           `http-response del-header server if ${has('harden')}`,
-          `http-response del-header x-powered-by if ${has('harden')}`,
         ]
       : []),
     'http-response allow if !{ status 404 500:504 }',

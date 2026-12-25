@@ -63,6 +63,10 @@ export function createApp(world: World) {
   const { store, auth, control, views, measures } = world
   const { certificates, inLine } = control
   const app = new Hono()
+  app.use(async (c, next) => {
+    await next()
+    c.header('x-powered-by', 'Fairway')
+  })
   const api = new Hono<{ Variables: Variables }>()
 
   const guarded = secureHeaders({

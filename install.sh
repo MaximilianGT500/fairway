@@ -664,6 +664,28 @@ report() {
   say "  sudo fairway help      Alle Befehle" "  sudo fairway help      All commands"
 }
 
+prepare_data() {
+  local data="$DIR/data" project volume source
+  if [ ! -d "$data" ]; then install -d -m 700 -o 1000 -g 1000 "$data"; fi
+  if [ -f "$data/fairway.db" ]; then return 0; fi
+  project="$(basename "$DIR" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+  volume="$(docker volume ls -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.volume=data" | head -n 1)"
+  if [ -z "$volume" ]; then return 0; fi
+  source="$(docker volume inspect -f '{{.Mountpoint}}' "$volume")"
+  if [ ! -f "$source/fairway.db" ]; then return 0; fi
+  docker stop fairway >>"$LOG" 2>&1 || true
+  if ! cp -p "$source"/fairway.db* "$data/"; then
+    rm -f "$data"/fairway.db*
+    docker start fairway >>"$LOG" 2>&1 || true
+    fail "Die Daten ließen sich nicht nach $data kopieren. Im Volume $volume sind sie unverändert." \
+      "The data could not be copied to $data. In the volume $volume it is unchanged."
+  fi
+  chown -R 1000:1000 "$data"
+  ok "Deine Daten liegen jetzt in $data" "Your data is now in $data"
+  say "Das alte Volume bleibt als Reserve. Läuft alles, löschst du es mit: sudo docker volume rm $volume" \
+    "The old volume stays as a reserve. Once everything works, delete it with: sudo docker volume rm $volume"
+}
+
 start_containers() {
   compose up -d "$@"
 }
@@ -681,6 +703,7 @@ install_fairway() {
   write_env
   env_set FAIRWAY_LANGUAGE "$LANGUAGE"
   get_image
+  prepare_data
   task "Container starten" "Starting the container" start_containers ||
     fail "Der Container ließ sich nicht starten. Mehr steht in $LOG." "The container could not be started. See $LOG for details."
   wait_healthy
@@ -743,6 +766,7 @@ update_fairway() {
   if [ "$LANGUAGE_GIVEN" -eq 1 ]; then env_set FAIRWAY_LANGUAGE "$LANGUAGE"; fi
   if [ -n "$changed" ]; then reconfigure; fi
   get_image
+  prepare_data
   task "Container neu starten" "Restarting the container" start_containers --remove-orphans ||
     fail "Der Container ließ sich nicht starten. Mehr steht in $LOG." "The container could not be started. See $LOG for details."
   wait_healthy

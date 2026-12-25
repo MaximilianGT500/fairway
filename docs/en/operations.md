@@ -102,7 +102,9 @@ Without an address the command shows all blocks. Then enter your network under *
 
 ## What Fairway stores and for how long
 
-Everything is in one file in the volume `fairway_data`, with SQLite.
+Everything is in the folder `data` next to the `compose.yaml`, so in `/opt/fairway/data` with the installation script. The database is a single file, `fairway.db`, with SQLite. The folder belongs to user 1000, which Fairway runs as in the container. Fairway does not use Docker volumes.
+
+Do not copy `fairway.db` while Fairway is running, the latest changes might be missing. Use `sudo fairway backup` for that.
 
 | What                                    | How long                             |
 | --------------------------------------- | ------------------------------------ |

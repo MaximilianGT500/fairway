@@ -386,6 +386,7 @@ export function baseConfig({ hosts, streams, settings }: Wishes, around: Surroun
     'http-request set-header x-real-ip %[src]',
     `http-request add-header x-forwarded-proto %[${trusting ? 'var(txn.scheme)' : 'ssl_fc,iif(https,http)'}]`,
     'option forwardfor',
+    'http-after-response set-header x-powered-by Fairway',
     ...(settings.http3 ? [`http-after-response set-header alt-svc ${quote(`h3=":${httpsPort}"; ma=86400`)} if { ssl_fc }`] : []),
     `use_backend answers unless { var(txn.site) -m beg p g q }`,
     `use_backend guarded if ${site('g')}`,

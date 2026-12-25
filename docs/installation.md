@@ -82,7 +82,7 @@ docker compose up -d
 docker compose logs fairway
 ```
 
-Im Protokoll steht der Einrichtungscode. Ports und Adressen änderst du in einer `.env` neben der `compose.yaml`, [Die .env erklärt](env.md) hat fertige Beispiele.
+Im Protokoll steht der Einrichtungscode. Deine Daten landen im Ordner `data` daneben. Ports und Adressen änderst du in einer `.env` neben der `compose.yaml`, [Die .env erklärt](env.md) hat fertige Beispiele.
 
 ## Aus dem Quellcode
 

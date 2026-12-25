@@ -528,7 +528,7 @@ function Form({ host }: { host: Host | null }) {
                 </div>
                 <SwitchField
                   label="Sicherheits-Header setzen"
-                  hint="Verbietet Browsern, Dateitypen zu raten und die Seite fremd einzubetten, und verrät nicht mehr, womit der Dienst läuft."
+                  hint="Verbietet Browsern, Dateitypen zu raten und die Seite fremd einzubetten, und verrät nicht mehr, welcher Webserver im Dienst steckt."
                   checked={draft.harden}
                   onChange={(harden) => change({ harden })}
                 />

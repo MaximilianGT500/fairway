@@ -84,7 +84,7 @@ docker compose up -d
 docker compose logs fairway
 ```
 
-The log contains the setup code. You change ports and addresses in a `.env` next to `compose.yaml`, [the .env explained](env.md) has ready-made examples.
+The log contains the setup code. Your data ends up in the folder `data` next to it. You change ports and addresses in a `.env` next to `compose.yaml`, [the .env explained](env.md) has ready-made examples.
 
 ## From source
 

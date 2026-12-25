@@ -139,7 +139,7 @@ status() {
   if [ "$state" = "healthy" ]; then
     current="$(inside version </dev/null | tr -d '\r')"
     say "  Version     $current" "  Version    $current"
-    size="$(compose exec -T fairway du -sh /data 2>/dev/null </dev/null | awk '{ print $1 }' || true)"
+    size="$(du -sh "$DIR/data" 2>/dev/null | awk '{ print $1 }' || true)"
     say "  Daten       ${size:-?}" "  Data       ${size:-?}"
     newest="$(curl -fsSL --max-time 5 "$RAW/package.json" 2>/dev/null | sed -n 's/^ *"version": "\([0-9.]*\)".*/\1/p' || true)"
     if [ -n "$newest" ] && [ "$newest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$newest" | sort -V | tail -n 1)" = "$newest" ]; then
@@ -387,16 +387,13 @@ edit_env() {
 }
 
 uninstall() {
-  local project kept
   agree "Fairway von diesem Server entfernen? Deine Hosts sind dann nicht mehr erreichbar, die Daten bleiben vorerst." \
     "Remove Fairway from this server? Your hosts will no longer be reachable, the data stays for now." || fail "Abgebrochen." "Cancelled."
-  project="$(compose config --format json | tr -d '\n' | sed -n 's/^{ *"name": *"\([^"]*\)".*/\1/p')"
-  kept="$(docker volume ls -q --filter "label=com.docker.compose.project=${project:-fairway}" | grep -E '_data$' | tr '\n' ' ' || true)"
   compose down --remove-orphans
   rm -f "$0"
   ok "Fairway ist entfernt" "Fairway is removed"
-  say "Einstellungen und Daten liegen noch auf dem Server. Endgültig löschst du sie mit:" "Settings and data are still on the server. Delete them for good with:"
-  printf '  docker volume rm %s\n  rm -r %s\n' "${kept:-fairway_data }" "$DIR"
+  say "Einstellungen und Daten liegen noch in $DIR. Endgültig löschst du sie mit:" "Settings and data are still in $DIR. Delete them for good with:"
+  printf '  sudo rm -r %s\n' "$DIR"
 }
 
 entry() { printf '  %-32s%s\n' "$1" "$(pick "$2" "$3")"; }

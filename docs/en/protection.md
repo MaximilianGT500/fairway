@@ -17,14 +17,16 @@ Fairway decides for every visitor whether they may pass before your service noti
 
 Open **Hosts**, choose a host and click **Bearbeiten**. There is a section called **Schutz**.
 
-| Setting                        | What it does                                                                                                   |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| **KI-Crawler**                 | Turns away bots that collect texts for training, or those for AI search and assistants as well                 |
-| **Browser prüfen**             | Lets visitors solve a small puzzle first, either only suspicious ones or everyone                              |
-| **Datensammler abweisen**      | Keeps out tools for search engine marketing, price comparison and address harvesting                           |
-| **Bekannte Angriffe abweisen** | Blocks requests for files like `.env`, typical SQL injection and known scanners                                |
-| **Anfragen begrenzen**         | Allows each visitor only as many requests in 10 seconds as you set. After that they briefly see a note         |
-| **Sicherheits-Header setzen**  | Stops browsers from guessing file types and others from embedding the page, and hides what the service runs on |
+| Setting                        | What it does                                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| **KI-Crawler**                 | Turns away bots that collect texts for training, or those for AI search and assistants as well                          |
+| **Browser prüfen**             | Lets visitors solve a small puzzle first, either only suspicious ones or everyone                                       |
+| **Datensammler abweisen**      | Keeps out tools for search engine marketing, price comparison and address harvesting                                    |
+| **Bekannte Angriffe abweisen** | Blocks requests for files like `.env`, typical SQL injection and known scanners                                         |
+| **Anfragen begrenzen**         | Allows each visitor only as many requests in 10 seconds as you set. After that they briefly see a note                  |
+| **Sicherheits-Header setzen**  | Stops browsers from guessing file types and others from embedding the page, and hides which web server the service uses |
+
+Fairway always sets the header `X-Powered-By` to `Fairway`, even without these settings. What the service itself puts there is never shown to visitors.
 
 For a normal website **Nur Training abweisen**, checking **Verdächtige**, **Datensammler** and **Bekannte Angriffe** are a good start.
 

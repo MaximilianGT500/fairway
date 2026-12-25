@@ -199,16 +199,19 @@ test('der Alarm prüft jeden Besucher auf allen Hosts', NEEDS_PROXY, async (t) =
 })
 
 test('Wartung, eigene Fehlerseiten und Sicherheits-Header', NEEDS_PROXY, async (t) => {
-  const { from, ask, port } = await openShield(t, { ownErrors: true, harden: true })
+  const { from, ask, visit, port } = await openShield(t, { ownErrors: true, harden: true })
   const page = await from('203.0.113.1', '/', BROWSER)
   assert.deepEqual(
     [page.headers['x-content-type-options'], page.headers['x-frame-options'], page.headers['x-powered-by']],
-    ['nosniff', 'SAMEORIGIN', undefined],
+    ['nosniff', 'SAMEORIGIN', 'Fairway'],
   )
   const broken = await from('203.0.113.1', '/kaputt', BROWSER)
-  assert.equal(broken.status, 500)
+  assert.deepEqual([broken.status, broken.headers['x-powered-by']], [500, 'Fairway'])
   assert.match(broken.body, /Etwas ist schiefgegangen/)
   assert.equal((await from('203.0.113.1', '/kaputt', { accept: 'application/json' })).body, 'eigener Fehler')
+  assert.equal((await visit('unbekannt.example.com', '/')).headers['x-powered-by'], 'Fairway')
+  await ask('PUT', 'hosts/1', proxyHost(['a.example.com'], port, {}))
+  assert.equal((await from('203.0.113.1', '/', BROWSER)).headers['x-powered-by'], 'Fairway')
 
   await ask('PUT', 'hosts/1', proxyHost(['a.example.com'], port, { pause: true }))
   const paused = await from('203.0.113.1', '/', BROWSER)

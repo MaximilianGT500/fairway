@@ -6,5 +6,6 @@
 !web
 !server
 !test
+!docker/entrypoint.sh
 !docker/fairway
 !docker/start.sh

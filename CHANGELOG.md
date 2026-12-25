@@ -2,6 +2,30 @@
 
 Alle wichtigen Änderungen an Fairway stehen in dieser Datei. Die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.1.0 (2026-12-25)
+
+Deine Daten liegen jetzt in einem normalen Ordner neben der `compose.yaml` statt in einem Docker-Volume.
+
+### Geändert
+
+- **Ordner statt Volume**: Alles liegt in `data`, mit dem Installationsskript also in `/opt/fairway/data`. Um die Rechte kümmert sich der Container beim Start selbst
+- **`X-Powered-By`** nennt in jeder Antwort Fairway, auch auf Fehlerseiten. Was der Dienst dort hineinschreibt, erreicht Besucher nicht mehr
+
+### Update
+
+Mit dem Installationsskript genügt `sudo fairway update`, deine Daten ziehen dabei um. Das alte Volume bleibt liegen, bis du es löschst.
+
+Mit Docker Compose allein nimmst du sie über eine Sicherung mit:
+
+```sh
+docker compose exec -T fairway fairway backup >fairway.tar.gz
+docker compose down
+curl -fsSLO https://raw.githubusercontent.com/MaximilianGT500/fairway/main/compose.yaml
+docker compose pull
+docker compose run --rm -T fairway fairway restore <fairway.tar.gz
+docker compose up -d
+```
+
 ## 1.0.0 (2026-12-25)
 
 Die erste Version. Fairway schickt Besucher an deine Dienste, holt die Zertifikate und hält Bots und Angriffe draußen. Den Verkehr leitet HAProxy weiter.
