@@ -417,6 +417,44 @@ test('Namen werden aufgelöst, unbekannte melden sich in der Oberfläche', NEEDS
   assert.deepEqual([lost.status, /nicht erreichbar/.test(lost.body)], [503, true])
 })
 
+for (const contained of [true, false])
+  test(`0.0.0.0 meint den Server, ${contained ? 'in Docker' : 'ohne Docker'}`, NEEDS_PROXY, async (t) => {
+    const { ask, setUp, visit } = await openWorld(t, { contained, known: contained ? { 'host.docker.internal': '127.0.0.1' } : {} })
+    const web = await service((path) => `web ${path}`)
+    t.after(() => web.server.close())
+    await setUp()
+    const there = { scheme: 'http' as const, host: '0.0.0.0', port: web.port, verify: false }
+    const { status } = await ask(
+      'POST',
+      'hosts',
+      proxyHost(['app.example.com'], 80, { target: there, paths: [{ ...there, path: '/api', host: '::' }] }),
+    )
+    assert.equal(status, 201)
+    assert.equal((await visit('app.example.com')).body, 'web /')
+    assert.equal((await visit('app.example.com', '/api')).body, 'web /api')
+    const port = await freePort()
+    await ask('POST', 'streams', { name: 'Web', port, host: '0.0.0.0', targetPort: web.port })
+    assert.equal(await (await fetch(`http://127.0.0.1:${port}/direkt`)).text(), 'web /direkt')
+  })
+
+test('antwortet unter 0.0.0.0 niemand, steht der Grund dabei', NEEDS_PROXY, async (t) => {
+  const { ask, setUp } = await openWorld(t, { contained: true, known: { 'host.docker.internal': '127.0.0.1' } })
+  await setUp()
+  await ask(
+    'POST',
+    'hosts',
+    proxyHost(['app.example.com'], await freePort(), {
+      target: { scheme: 'http', host: '0.0.0.0', port: await freePort(), verify: false },
+    }),
+  )
+  let detail = ''
+  for (let turn = 0; turn < 40 && !detail; turn += 1) {
+    await pause(250)
+    detail = ((await ask('GET', 'hosts')).body as HostView[])[0]?.state.detail ?? ''
+  }
+  assert.match(detail, /auf allen Adressen lauschen/)
+})
+
 test('nur vorgeschaltete Proxys dürfen die Adresse des Besuchers nennen', NEEDS_PROXY, async (t) => {
   const { ask, setUp, visit } = await openWorld(t)
   const web = await service((_, headers) => `${headers['x-forwarded-for']} ${headers['x-forwarded-proto']}`)

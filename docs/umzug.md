@@ -74,7 +74,7 @@ Den Host für die Oberfläche des NginxProxyManagers biegt Fairway auf seine eig
 - **Zertifikate über DNS** erneuert Fairway über Port 80. Die Domain muss also aus dem Internet erreichbar sein. Platzhalter wie `*.example.com` kann Let’s Encrypt so nicht prüfen, ein solches Zertifikat gilt bis zum Ablauf und muss dann ersetzt werden.
 - **Pfade, die umgeschrieben wurden**, gehen unverändert an das Ziel. Fairway ändert keine Pfade.
 - **Streams über UDP** gehen nicht, HAProxy kann sie nicht weiterleiten.
-- **Dienste unter `127.0.0.1`** liegen in Docker in einem anderen Container als vorher. Nimm dafür `host.docker.internal`.
+- **Dienste unter `127.0.0.1`** liegen in Docker in einem anderen Container als vorher. Nimm dafür `0.0.0.0`.
 
 Liest du denselben NginxProxyManager noch einmal ein, erkennt Fairway, was schon da ist, und bietet nur den Rest an.
 

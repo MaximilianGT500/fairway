@@ -275,7 +275,7 @@ export function draftFrom(found: Found, around: Around): Draft {
       target = { scheme: 'http', host: '127.0.0.1', port: around.uiPort, verify: false }
       notes.push('Hier lag die Oberfläche des NginxProxyManagers. Jetzt ist es die von Fairway')
     } else if (loop && around.inContainer) {
-      notes.push(`${target.host} ist im Container Fairway selbst. Läuft der Dienst auf dem Server, nimm host.docker.internal`)
+      notes.push(`${target.host} ist im Container Fairway selbst. Läuft der Dienst auf dem Server, nimm 0.0.0.0`)
     }
     finish(
       `proxy-${old.id}`,

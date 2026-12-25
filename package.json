@@ -1,6 +1,6 @@
 {
   "name": "fairway",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Schneller Reverse Proxy mit Oberfläche für Domains, Zertifikate und Zugriff",
   "license": "MIT",
   "author": "Lunoxia-Studios (https://lunoxia-studio.de)",

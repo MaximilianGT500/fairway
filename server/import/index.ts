@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import type { ImportDone, ImportDraft, Saved } from '../../shared/types.ts'
 import { loginHash } from '../auth.ts'
 import type { Control } from '../control.ts'
+import { inContainer as isContainer } from '../names.ts'
 import { Refusal } from '../refusal.ts'
 import type { Store } from '../store.ts'
 import { draftFrom, type Draft, type NewList } from './draft.ts'
@@ -19,13 +19,7 @@ export interface ImportWorld {
   inContainer?: boolean
 }
 
-export function createImports({
-  store,
-  control,
-  ownPorts,
-  uiPort,
-  inContainer = existsSync('/.dockerenv') || existsSync('/run/.containerenv'),
-}: ImportWorld) {
+export function createImports({ store, control, ownPorts, uiPort, inContainer = isContainer() }: ImportWorld) {
   let current: { id: string; draft: Draft } | null = null
   let forget: NodeJS.Timeout | undefined
 

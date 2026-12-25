@@ -56,9 +56,15 @@ export const proxyHost = (domains: string[], port: number, more: Partial<HostInp
 
 export async function openWorld(
   t: TestContext,
-  options: { start?: boolean; order?: CertificateWorld['order']; known?: Record<string, string>; lookups?: Lookups } = {},
+  options: {
+    start?: boolean
+    order?: CertificateWorld['order']
+    known?: Record<string, string>
+    contained?: boolean
+    lookups?: Lookups
+  } = {},
 ) {
-  const { start = true, order, known = {}, lookups } = options
+  const { start = true, order, known = {}, contained = false, lookups } = options
   const data = mkdtempSync(join(tmpdir(), 'fw-'))
   const [httpPort, httpsPort, port] = await Promise.all([freePort(), freePort(), freePort()])
   const fairway = await createFairway({
@@ -70,8 +76,9 @@ export async function openWorld(
     httpsPort,
     port,
     quiet: true,
-    names: createNames((name) =>
-      known[name] ? Promise.resolve([{ address: known[name], family: 4 }]) : Promise.reject(new Error(`${name} ist unbekannt`)),
+    names: createNames(
+      (name) => (known[name] ? Promise.resolve([{ address: known[name], family: 4 }]) : Promise.reject(new Error(`${name} ist unbekannt`))),
+      contained,
     ),
     ...(order ? { order } : {}),
     ...(lookups ? { lookups } : {}),

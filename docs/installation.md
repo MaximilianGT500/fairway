@@ -155,7 +155,7 @@ networks:
 
 Als Ziel trägst du `webapp` und den Port im Container ein.
 
-**Dienste auf dem Server selbst** erreichst du aus dem Container unter `host.docker.internal`. Sie müssen dafür auf allen Adressen lauschen, nicht nur auf `127.0.0.1`.
+**Dienste auf dem Server selbst** erreichst du mit `0.0.0.0` als Ziel, auch wenn Fairway in Docker läuft. Dann müssen sie auf allen Adressen lauschen, denn aus einem Container ist `127.0.0.1` auf dem Server nicht erreichbar. Sperrt eine Firewall den Weg, gib ihn frei, zum Beispiel für Port 3000 mit `sudo ufw allow from 172.16.0.0/12 to any port 3000 proto tcp`.
 
 **Andere Geräte im Netz** trägst du mit ihrer IP-Adresse ein.
 

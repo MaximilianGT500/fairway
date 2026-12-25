@@ -45,6 +45,11 @@ const readCount = (row: Row): Change => {
   return { good, refused, failed, bytes: number(row.bin) + number(row.bout), ms: number(row.ttime), total: good + refused + failed }
 }
 
+const SILENT = 'Das Ziel reagiert nicht. Stimmen Adresse und Port?'
+const CLOSED = 'Das Ziel lehnt die Verbindung ab. Läuft der Dienst?'
+
+export const withoutAnswer = ({ detail }: State) => detail === SILENT || detail === CLOSED
+
 export function serverState(row: Row): State {
   const status = row.status ?? ''
   if (['', 'INI', 'UNK'].includes(row.check_status ?? '') && status !== 'no check') return { tone: 'wait', title: 'Wird geprüft' }
@@ -56,8 +61,8 @@ export function serverState(row: Row): State {
 
 function reason(row: Row): string {
   const REASONS: Record<string, string> = {
-    L4TOUT: 'Das Ziel reagiert nicht. Stimmen Adresse und Port?',
-    L4CON: 'Das Ziel lehnt die Verbindung ab. Läuft der Dienst?',
+    L4TOUT: SILENT,
+    L4CON: CLOSED,
     L6RSP: 'Die verschlüsselte Verbindung zum Ziel scheitert. Spricht es HTTPS, und ist sein Zertifikat gültig, falls du es prüfst?',
     L6TOUT: 'Das Ziel antwortet auf HTTPS nicht',
     SOCKERR: 'Das Ziel ist nicht erreichbar',

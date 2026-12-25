@@ -157,7 +157,7 @@ networks:
 
 As the target you enter `webapp` and the port inside the container.
 
-**Services on the server itself** are reachable from the container at `host.docker.internal`. They have to listen on all addresses for that, not only on `127.0.0.1`.
+**Services on the server itself** are reachable with `0.0.0.0` as the target, even if Fairway runs in Docker. In that case they have to listen on all addresses, because `127.0.0.1` on the server cannot be reached from a container. If a firewall blocks the way, open it, for port 3000 for example with `sudo ufw allow from 172.16.0.0/12 to any port 3000 proto tcp`.
 
 **Other devices in the network** are entered with their IP address.
 

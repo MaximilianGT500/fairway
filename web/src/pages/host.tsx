@@ -181,7 +181,11 @@ function TargetFields({
           onChange={(event) => onChange({ ...value, port: event.target.value.replace(/\D/g, '') })}
         />
       </div>
-      {(host || port) && <p className="text-xs text-fail">{host ?? port}</p>}
+      {host || port ? (
+        <p className="text-xs text-fail">{host ?? port}</p>
+      ) : (
+        label && <p className="text-xs text-faint">0.0.0.0 steht für den Server, auf dem Fairway läuft.</p>
+      )}
     </div>
   )
 }

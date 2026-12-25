@@ -16,7 +16,7 @@ import type {
 } from '../shared/types.ts'
 import type { Control } from './control.ts'
 import { hostOf } from './proxy/plan.ts'
-import type { Sampler } from './sampler.ts'
+import { withoutAnswer, type Sampler } from './sampler.ts'
 import type { Store } from './store.ts'
 
 const DAY = 24 * 3600
@@ -91,15 +91,25 @@ export function createViews({ store, control, sampler, facts, running }: ViewWor
         .map((row) => [row.host_id, row]),
     )
 
+  const missing = (name: string): State => ({
+    tone: 'fail',
+    title: 'Unbekanntes Ziel',
+    detail: `Der Name ${control.names.real(name)} lässt sich nicht auflösen`,
+  })
+
+  const explained = (state: State, targets: string[]): State =>
+    withoutAnswer(state) && targets.some(control.names.beyond)
+      ? { ...state, detail: `${state.detail} Auf dem Server selbst muss er auf allen Adressen lauschen, nicht nur auf 127.0.0.1.` }
+      : state
+
   const hostState = (host: Host, secure: State): State => {
     if (!host.enabled) return { tone: 'off', title: 'Ausgeschaltet' }
     if (host.pause) return { tone: 'wait', title: 'Wartung', detail: 'Besucher sehen die Seite für die Wartung' }
     const open: State = secure.tone === 'fail' && secure.title !== 'Abgelaufen' ? { ...secure, title: 'Kein Zertifikat' } : secure
     if (host.kind !== 'proxy') return open.tone === 'fail' ? open : { tone: 'ok', title: 'Aktiv' }
-    if (host.target && !control.names.resolve(host.target.host))
-      return { tone: 'fail', title: 'Unbekanntes Ziel', detail: `Der Name ${host.target.host} lässt sich nicht auflösen` }
+    if (host.target && !control.names.resolve(host.target.host)) return missing(host.target.host)
     const state = sampler.host(host.id) ?? { tone: 'wait' as const, title: 'Wird geprüft' }
-    if (state.tone === 'fail') return state
+    if (state.tone === 'fail') return explained(state, [host.target?.host ?? '', ...host.paths.map((path) => path.host)])
     return open.tone === 'fail' || open.tone === 'wait' ? open : state
   }
 
@@ -135,8 +145,8 @@ export function createViews({ store, control, sampler, facts, running }: ViewWor
       const state: State = !stream.enabled
         ? { tone: 'off', title: 'Ausgeschaltet' }
         : control.names.resolve(stream.host)
-          ? (seen?.state ?? { tone: 'wait', title: 'Wird geprüft' })
-          : { tone: 'fail', title: 'Unbekanntes Ziel', detail: `Der Name ${stream.host} lässt sich nicht auflösen` }
+          ? explained(seen?.state ?? { tone: 'wait', title: 'Wird geprüft' }, [stream.host])
+          : missing(stream.host)
       return { ...stream, state, connections: seen?.connections ?? 0 }
     })
 

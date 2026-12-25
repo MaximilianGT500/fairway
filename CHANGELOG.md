@@ -2,6 +2,23 @@
 
 Alle wichtigen Änderungen an Fairway stehen in dieser Datei. Die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.2.0 (2026-12-25)
+
+Mit `0.0.0.0` als Ziel erreichst du jetzt Dienste, die direkt auf deinem Server laufen.
+
+### Neu
+
+- **`0.0.0.0` als Ziel** steht für den Server, auf dem Fairway läuft, mit und ohne Docker. Das gilt für Hosts, eigene Ziele für Pfade und Streams. Bisher landete die Anfrage bei Fairway selbst, und Besucher sahen eine Fehlerseite
+- Antwortet dort niemand, steht der wahrscheinliche Grund beim Host: In Docker erreicht Fairway nur Dienste, die auf allen Adressen lauschen. [Mehr dazu](docs/installation.md#dienste-erreichen)
+
+### Behoben
+
+- Scheitert beim Update der Umzug aus dem alten Docker-Volume, kommt auch die bisherige `compose.yaml` zurück. Vorher konnte Fairway beim nächsten Start mit einem leeren Ordner beginnen
+
+### Update
+
+`sudo fairway update` genügt, mit Docker Compose allein `docker compose pull` und `docker compose up -d`. Hosts mit `0.0.0.0` gehen danach von selbst. Kommst du von 1.0.0, gelten die Schritte bei 1.1.0.
+
 ## 1.1.0 (2026-12-25)
 
 Deine Daten liegen jetzt in einem normalen Ordner neben der `compose.yaml` statt in einem Docker-Volume.

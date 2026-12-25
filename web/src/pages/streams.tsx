@@ -82,7 +82,7 @@ function StreamForm({ stream, onDone }: { stream: StreamView | null; onDone: (sa
         )}
       </Field>
       <div className="grid grid-cols-[minmax(0,1fr)_7rem] items-start gap-2">
-        <Field label="Ziel" error={problems.host}>
+        <Field label="Ziel" hint="0.0.0.0 steht für den Server, auf dem Fairway läuft." error={problems.host}>
           {(id) => (
             <Input
               id={id}

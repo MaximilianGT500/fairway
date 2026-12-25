@@ -676,6 +676,10 @@ prepare_data() {
   docker stop fairway >>"$LOG" 2>&1 || true
   if ! cp -p "$source"/fairway.db* "$data/"; then
     rm -f "$data"/fairway.db*
+    if [ -f "$DIR/.compose.vorher" ]; then
+      mv "$DIR/.compose.vorher" "$DIR/compose.yaml"
+      (cd "$DIR" && sha256sum compose.yaml >.compose.sha256)
+    fi
     docker start fairway >>"$LOG" 2>&1 || true
     fail "Die Daten ließen sich nicht nach $data kopieren. Im Volume $volume sind sie unverändert." \
       "The data could not be copied to $data. In the volume $volume it is unchanged."
@@ -758,6 +762,7 @@ update_fairway() {
   ensure_docker
   before="$(running_version)"
   save_before_update
+  if [ -z "$SOURCE" ]; then cp -p "$DIR/compose.yaml" "$DIR/.compose.vorher"; fi
   fetch_files
   if [ ! -f "$DIR/.env" ]; then
     cp "$DIR/$(pick .env.example .env.en.example)" "$DIR/.env"
@@ -767,6 +772,7 @@ update_fairway() {
   if [ -n "$changed" ]; then reconfigure; fi
   get_image
   prepare_data
+  rm -f "$DIR/.compose.vorher"
   task "Container neu starten" "Restarting the container" start_containers --remove-orphans ||
     fail "Der Container ließ sich nicht starten. Mehr steht in $LOG." "The container could not be started. See $LOG for details."
   wait_healthy
