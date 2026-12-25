@@ -6,7 +6,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { createMachine, readMemory, readTicks, readTraffic, type MachineSource } from '../server/machine.ts'
 import { openStore } from '../server/store.ts'
 import { READY } from '../shared/templates.ts'
-import type { HostTemplate, HostView, LivePoint, MachineBucket, Overview, Saved } from '../shared/types.ts'
+import type { HostTemplate, HostView, LivePoint, MachineBucket, Overview, Saved, Settings } from '../shared/types.ts'
 import { hostInput } from '../server/rules.ts'
 import { NEEDS_PROXY, openWorld, proxyHost, service } from './welt.ts'
 
@@ -62,12 +62,22 @@ test('Warnungen erscheinen, sobald ein Wert über der Grenze liegt', async (t) =
   const { ask, setUp, fairway } = await openWorld(t, { start: false })
   await setUp()
   await fairway.machine.look()
-  const titles = async () => ((await ask('GET', 'overview')).body as Overview).notes.map(({ title }) => title)
+  const titles = async (warnMemory: number) => {
+    fairway.store.saveSettings({ ...fairway.store.settings(), warnCpu: 0, warnDisk: 0, warnMemory })
+    return ((await ask('GET', 'overview')).body as Overview).notes.map(({ title }) => title)
+  }
+  assert.ok((await titles(1)).includes('Der Arbeitsspeicher ist fast voll'))
+  assert.ok(!(await titles(0)).includes('Der Arbeitsspeicher ist fast voll'))
+})
+
+test('Die Grenzen für Warnungen lassen sich speichern', NEEDS_PROXY, async (t) => {
+  const { ask, setUp } = await openWorld(t)
+  await setUp()
   const settings = (await ask('GET', 'settings')).body as object
-  await ask('PUT', 'settings', { ...settings, warnCpu: 0, warnDisk: 0, warnMemory: 1 })
-  assert.ok((await titles()).includes('Der Arbeitsspeicher ist fast voll'))
-  await ask('PUT', 'settings', { ...settings, warnCpu: 0, warnDisk: 0, warnMemory: 0 })
-  assert.ok(!(await titles()).includes('Der Arbeitsspeicher ist fast voll'))
+  assert.equal((await ask('PUT', 'settings', { ...settings, warnCpu: 70, warnMemory: 80, warnDisk: 0 })).status, 200)
+  const { warnCpu, warnMemory, warnDisk } = (await ask('GET', 'settings')).body as Settings
+  assert.deepEqual([warnCpu, warnMemory, warnDisk], [70, 80, 0])
+  assert.equal((await ask('PUT', 'settings', { ...settings, warnCpu: 101 })).status, 400)
 })
 
 test('Messwerte für Prometheus gibt es nur mit Schlüssel', async (t) => {

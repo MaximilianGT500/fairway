@@ -82,6 +82,15 @@ jobs:
           docker image ls fairway:test --format 'Größe: {{.Size}}' | tee -a "$GITHUB_STEP_SUMMARY"
           docker tag fairway:test "$IMAGE:pruefung"
           export FAIRWAY_TAG=pruefung
+          cat >compose.override.yaml <<'EOF'
+          services:
+            fairway:
+              ports: !override
+                - 127.0.0.1:80:80
+                - 127.0.0.1:443:443
+                - 127.0.0.1:443:443/udp
+                - 127.0.0.1:8098:8098
+          EOF
           docker compose up -d --no-build
           for _ in $(seq 1 60); do
             if [ "$(docker inspect -f '{{.State.Health.Status}}' fairway)" = "healthy" ]; then
