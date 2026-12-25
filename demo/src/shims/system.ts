@@ -1,5 +1,8 @@
 const missing = (name: string) => Object.assign(new Error(`${name} gibt es in der Demo nicht`), { code: 'ENOENT' })
 
+export const availableParallelism = () => 4
+export const readdirSync = (): string[] => []
+export const statfs = (path: string) => Promise.reject(missing(path))
 export const existsSync = () => false
 export const mkdirSync = () => undefined
 export const openSync = () => 0

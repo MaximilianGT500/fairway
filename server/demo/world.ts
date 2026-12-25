@@ -5,6 +5,7 @@ import { hashPassword, loginHash } from '../auth.ts'
 import type { CertificateWorld } from '../certificates.ts'
 import type { Control } from '../control.ts'
 import { selfSigned } from '../der.ts'
+import { demoCpu, demoFlow, demoMemory } from './machine.ts'
 import type { Store } from '../store.ts'
 
 const HOUR = 3600
@@ -63,6 +64,7 @@ export const HOSTS: { input: HostInput; load: number }[] = [
   {
     load: 19_700,
     input: host(['shop.example.com', 'www.shop.example.com'], 'shop', 4101, {
+      cloudflare: 'on',
       cache: true,
       blockAttacks: true,
       ai: 'training',
@@ -75,7 +77,7 @@ export const HOSTS: { input: HostInput; load: number }[] = [
     }),
   },
   { load: 12_400, input: host(['api.example.com'], 'api', 4103, { limit: 200, blockAttacks: true }) },
-  { load: 4_400, input: host(['blog.example.com'], 'blog', 4102, { cache: true, ai: 'all', scrapers: true }) },
+  { load: 4_400, input: host(['blog.example.com'], 'blog', 4102, { cache: true, ai: 'all', scrapers: true, log: 'short' }) },
   { load: 2_000, input: host(['wolke.example.com'], 'wolke', 4104, { accessId: 1, blockAttacks: true }) },
   { load: 320, input: host(['statistik.intern.example'], 'statistik', 4105, { https: 'off', accessId: 2 }) },
   { load: 850, input: host(['spiele.example.com'], '127.0.0.1', SILENT) },
@@ -247,6 +249,48 @@ export async function fill({ store, control }: { store: Store; control: Control 
         index < real ? 1 : 0,
         (now - index * HOUR) * 1000,
       )
+  for (const [span, rows] of [
+    [60, 180],
+    [900, 7 * 96],
+  ] as const)
+    for (let step = 1; step <= rows; step++) {
+      const at = Math.floor(now / span) * span - step * span
+      const cpu = demoCpu(at)
+      store.run(
+        'insert or replace into machine (span, at, samples, cpu, top, memory, disk, received, sent) values (?, ?, 1, ?, ?, ?, ?, ?, ?)',
+        span,
+        at,
+        cpu,
+        cpu * 1.4,
+        demoMemory(at),
+        0.38,
+        Math.round(demoFlow(at) * span),
+        Math.round(demoFlow(at) * 6 * span),
+      )
+    }
+  store.run(
+    "insert into providers (kind, name, issuer, client_id, client_secret, by_email, enabled, created_at) values ('github', 'GitHub', '', 'fairway-demo', 'demo', 0, 1, ?), ('oidc', 'Authentik', 'https://auth.example.com/application/o/fairway/', 'fairway', 'demo', 1, 1, ?)",
+    (now - 9 * DAY) * 1000,
+    (now - 3 * DAY) * 1000,
+  )
+  store.run(
+    "insert into identities (provider_id, subject, user_id, label, created_at) values (1, '4711', 1, 'emi-berg', ?)",
+    (now - 9 * DAY) * 1000,
+  )
+  store.run(
+    "insert into passkeys (id, user_id, name, key, counter, transports, created_at, used_at) values ('demo-1', 1, 'Emis iPhone', '', 12, '[]', ?, ?), ('demo-2', 1, 'Mein Laptop', '', 4, '[]', ?, ?)",
+    (now - 20 * DAY) * 1000,
+    (now - 5 * HOUR) * 1000,
+    (now - 8 * DAY) * 1000,
+    (now - 2 * DAY) * 1000,
+  )
+  store.run("update users set second = 'JBSWY3DPEHPK3PXP' where id = 2")
+  store.run(
+    'insert into templates (name, data, created_at) values (?, ?, ?)',
+    'Interne Apps',
+    JSON.stringify(host([], 'wolke', 4104, { accessId: 2, ai: 'all', scrapers: true, blockAttacks: true })),
+    (now - 14 * DAY) * 1000,
+  )
   store.run(
     "insert into streams (name, port, host, target_port, enabled, created_at) values ('Spielserver', 25565, '127.0.0.1', 4101, 1, ?)",
     (now - 12 * DAY) * 1000,

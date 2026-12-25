@@ -19,6 +19,7 @@ import {
   type ShieldView,
 } from '../shared/types.ts'
 import { hashPassword } from './auth.ts'
+import { createSecond } from './login/second.ts'
 import { openStore, STORE_VERSION, type Store } from './store.ts'
 
 process.umask(0o077)
@@ -159,8 +160,41 @@ const resetPassword = (email = '') =>
     store.note('Kommandozeile', 'Passwort zurückgesetzt', row.name)
     out(`Neues Passwort für ${row.name}: ${password}`, `New password for ${row.name}: ${password}`)
     out(
-      'Alle Geräte sind abgemeldet. Setz in den Einstellungen gleich ein eigenes Passwort.',
-      'All devices are signed out. Set a password of your own in the settings.',
+      'Alle Geräte sind abgemeldet. Setz unter Konto gleich ein eigenes Passwort.',
+      'All devices are signed out. Set a password of your own under Konto.',
+    )
+    const kept = store.one<{ ways: number; second: number }>(
+      `select (select count(*) from passkeys where user_id = users.id) + (select count(*) from identities where user_id = users.id) as ways,
+       second is not null as second from users where id = ?`,
+      row.id,
+    )
+    if (kept?.ways)
+      out(
+        'Passkeys und verbundene Dienste gelten weiter. Was du nicht kennst, entfernst du unter Konto.',
+        'Passkeys and connected services still work. Remove what you do not recognise under Konto.',
+      )
+    if (kept?.second)
+      out(
+        `Der zweite Faktor bleibt an. Ohne App und Ersatzcode hilft: fairway second ${email}`,
+        `The second factor stays on. Without the app and a backup code use: fairway second ${email}`,
+      )
+  })
+
+const dropSecond = (email = '') =>
+  withStore((store) => {
+    const row = email ? store.one<{ id: number; name: string }>('select id, name from users where email = ?', email) : null
+    if (!row)
+      throw new Problem(
+        pick(
+          'Nenne die E-Mail eines Zugangs, zum Beispiel: fairway second emi@example.com. Alle Zugänge zeigt: fairway users',
+          'Name the e-mail of an account, for example: fairway second emi@example.com. List all accounts with: fairway users',
+        ),
+      )
+    createSecond(store).turnOff(row.id)
+    store.note('Kommandozeile', 'Zweiter Faktor zurückgesetzt', row.name)
+    out(
+      `${row.name} meldet sich wieder ohne Code an. Den zweiten Faktor schaltest du unter Konto neu ein.`,
+      `${row.name} signs in without a code again. Switch the second factor back on under Konto.`,
     )
   })
 
@@ -339,6 +373,7 @@ const HELP: [command: string, german: string, translated: string][] = [
   ['code', 'Einrichtungscode für den ersten Zugang', 'Setup code for the first account'],
   ['users', 'Alle Zugänge anzeigen', 'List all accounts'],
   [pick('password <E-Mail>', 'password <e-mail>'), 'Ein vergessenes Passwort zurücksetzen', 'Reset a forgotten password'],
+  [pick('second <E-Mail>', 'second <e-mail>'), 'Den zweiten Faktor ausschalten', 'Switch off the second factor'],
   ['domain <name>', 'Die Oberfläche unter einer Domain erreichbar machen', 'Make the interface reachable at a domain'],
   [pick('unban [adresse]', 'unban [address]'), 'Gesperrte Adressen zeigen oder eine freigeben', 'Show blocked addresses or release one'],
   ['import < npm.tar.gz', 'Einen NginxProxyManager einlesen', 'Read an NginxProxyManager'],
@@ -351,6 +386,7 @@ const COMMANDS: Record<string, (...args: string[]) => unknown> = {
   code: showCode,
   users: listUsers,
   password: resetPassword,
+  second: dropSecond,
   domain: openDoor,
   unban: release,
   import: bringOver,

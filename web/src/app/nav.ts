@@ -16,12 +16,17 @@ export const NAV: Entry[][] = [
     { to: '/fehlerseiten', title: 'Fehlerseiten' },
   ],
   [
-    { to: '/leistung', title: 'Leistung' },
     { to: '/anfragen', title: 'Anfragen' },
+    { to: '/leistung', title: 'Leistung' },
+    { to: '/server', title: 'Server' },
     { to: '/protokoll', title: 'Protokoll' },
   ],
   [{ to: '/einstellungen', title: 'Einstellungen' }],
 ]
 
+const ACCOUNT: Entry = { to: '/konto', title: 'Konto' }
+
 export const pageFor = (pathname: string) =>
-  NAV.flat().find((page) => page.to === pathname) ?? NAV.flat().find((page) => page.to !== '/' && pathname.startsWith(`${page.to}/`))
+  (pathname === ACCOUNT.to ? ACCOUNT : undefined) ??
+  NAV.flat().find((page) => page.to === pathname) ??
+  NAV.flat().find((page) => page.to !== '/' && pathname.startsWith(`${page.to}/`))

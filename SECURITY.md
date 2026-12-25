@@ -26,6 +26,9 @@ Sicherheitsupdates gibt es für die neueste Version. Wie du aktualisierst, steht
 - Der Verkehr läuft allein durch HAProxy. Die Oberfläche sieht nur Zahlen und auf Wunsch die jüngsten Anfragen.
 - Angaben, mit denen sich ein Besucher als jemand anderes ausgeben könnte, etwa `X-Forwarded-For`, verwirft Fairway. Nur von Proxys, die du eingetragen hast, übernimmt es sie.
 - Passwörter für die Anmeldung liegen als scrypt-Hash in der Datenbank. Nach fünf falschen Versuchen verlängert sich die Wartezeit mit jedem weiteren.
+- [Passkeys](docs/anmeldung.md#passkeys) gelten nur für die Domain, unter der sie angelegt sind, und nur mit Entsperren des Geräts. Der zweite Faktor nimmt jeden Code nur einmal, Ersatzcodes liegen als Hash in der Datenbank.
+- Beim Anmelden über andere Dienste nutzt Fairway den Ablauf mit Code, PKCE und `state`, gebunden an den Browser. Neue Zugänge entstehen dabei nie.
+- Wer an seiner Anmeldung etwas ändert, bestätigt sie nach 15 Minuten noch einmal.
 - Passwörter aus Zugriffslisten speichert Fairway nur als Prüfwert, der mit einem geheimen Schlüssel berechnet ist.
 - Es gibt zwei Rollen. Zugänge zum Ansehen ändern nichts und sehen die Einstellungen von HAProxy nicht.
 - Den ersten Zugang legt nur an, wer den Einrichtungscode vom Server kennt.
@@ -37,13 +40,16 @@ Sicherheitsupdates gibt es für die neueste Version. Wie du aktualisierst, steht
 ## Sicher betreiben
 
 - Mach die Oberfläche im Internet nur über [ihre eigene Domain mit HTTPS](docs/installation.md#oberfläche-über-eine-eigene-domain) erreichbar, am besten hinter einer Zugriffsliste.
-- Steht noch ein Proxy vor Fairway, trag sein Netz unter **Einstellungen › Vorgeschaltete Proxys** ein. Sonst gelten Zugriffslisten und Sperren für ihn statt für die Besucher.
+- Schalt für jeden Zugang, der verwalten darf, einen [Passkey oder den zweiten Faktor](docs/anmeldung.md) ein.
+- Steht Cloudflare vor einer Domain, schalte es [beim Host](docs/installation.md#hinter-cloudflare) ein. Bei einem anderen Proxy trägst du sein Netz unter **Einstellungen › Vorgeschaltete Proxys** ein. Sonst gelten Zugriffslisten und Sperren für ihn statt für die Besucher.
 - Bewahr [Sicherungen](docs/betrieb.md#sichern-und-wiederherstellen) gut auf. Darin stecken die privaten Schlüssel deiner Zertifikate.
 
 ## Bewusste Grenzen
 
 - Die privaten Schlüssel liegen lesbar auf dem Server, weil HAProxy sie braucht. Wer den Server übernimmt, hat auch sie.
-- Einen zweiten Faktor bei der Anmeldung gibt es noch nicht.
+- Der Schlüssel für den zweiten Faktor und die Client-Secrets der Anbieter liegen lesbar in der Datenbank, weil Fairway sie braucht. Lesen kann sie nur der Benutzer, unter dem Fairway läuft.
+- Wer den Server verwaltet, kann mit `fairway second` jeden zweiten Faktor ausschalten.
+- Bei Hosts nur über Cloudflare prüft Fairway, ob eine Anfrage aus dessen Netzen kommt, nicht aus welchem Konto dort. Was niemand sehen darf, gehört zusätzlich hinter eine Zugriffsliste mit Passwort.
 - Der Schutz vor Bots und Angriffen hält vieles ab, aber [nicht alles](docs/schutz.md#wo-der-schutz-aufhört). Er ersetzt keine Updates deiner Dienste.
 
 ## In English

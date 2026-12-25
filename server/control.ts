@@ -1,6 +1,7 @@
 import { OPEN, type Host, type HostInput, type Live, type Stream } from '../shared/types.ts'
 import { LETS_ENCRYPT, LETS_ENCRYPT_STAGING } from './acme.ts'
 import { createCertificates, type CertificateWorld } from './certificates.ts'
+import { cloudNetworks } from './cloud.ts'
 import { selfSigned } from './der.ts'
 import { createNames, type Names } from './names.ts'
 import type { Engine } from './proxy/engine.ts'
@@ -96,6 +97,7 @@ export function createControl({ store, engine, around, directory, names = create
     challenges,
     settings: store.settings(),
     bans: store.all<{ network: string }>('select network from bans order by network').map(({ network }) => network),
+    clouds: cloudNetworks(store),
     crawlers: new Map(
       store
         .all<{ address: string; engine: string; genuine: number }>('select address, engine, genuine from crawlers order by address')

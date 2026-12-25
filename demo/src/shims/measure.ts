@@ -25,6 +25,7 @@ export function createMeasures({ store, write }: { store: Store; write: <T>(work
   ;(['http', 'https', 'handshake'] as const).forEach((kind, index) => book(kind, Date.now() - 3 * DAY + index * 9000))
 
   return {
+    running: () => running,
     list: () => store.all<Measure>('select * from measures order by at desc limit 50'),
     async run(kind: MeasureKind): Promise<Measure> {
       if (running) throw new MeasureError('Es läuft schon eine Messung')

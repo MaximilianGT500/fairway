@@ -1,7 +1,8 @@
-import type { Live, Reason } from '@shared/types.ts'
+import type { Live, LogRule, Reason } from '@shared/types.ts'
 import { HOSTS, PATHS, SERVICES, SILENT, wave } from '../../../server/demo/world.ts'
 import { hostOf, PROBE, samePlan, sameShape, type Plan } from '../../../server/proxy/plan.ts'
 import { SHIELD_FLAG } from '../../../server/proxy/shield.ts'
+import { WAY_FLAG } from '../../../server/proxy/visitor.ts'
 
 export class ProxyError extends Error {}
 
@@ -30,6 +31,7 @@ const REFUSALS: Refusal[] = [
   { reason: 'passed', flags: SHIELD_FLAG.everyone + SHIELD_FLAG.odd, share: 0.009, status: 204, paths: ['/.fairway/check'] },
 ]
 const DROPPED = 0.0028
+const SOCKETS: Record<number, number> = { 1: 14, 4: 6 }
 
 interface Counter {
   hrsp_2xx: number
@@ -50,6 +52,10 @@ interface Place {
   down: boolean
   since: number
 }
+
+const RULES: LogRule[] = ['full', 'short', 'off']
+const usualRule = (base: string): LogRule =>
+  !base.includes('ring requests') || base.includes('silent unless') ? 'off' : /%ci|client\) src unless/.test(base) ? 'full' : 'short'
 
 const pick = <T>(values: T[]): T => values[Math.floor(Math.random() * values.length)]!
 const blank = (): Counter => ({ hrsp_2xx: 0, hrsp_3xx: 0, hrsp_4xx: 0, hrsp_5xx: 0, bin: 0, bout: 0 })
@@ -92,6 +98,7 @@ export class Engine {
     const ms = reloaded ? 115 + Math.random() * 50 : 2 + Math.random() * 9
     await new Promise((done) => setTimeout(done, before ? ms : 0))
     this.#plan = plan
+    if (reloaded) this.#lines = []
     const domains = new Map([...plan.maps.hosts].map(([domain, site]) => [hostOf(site), domain]))
     this.#places = [...plan.servers].flatMap(([path, line]) => {
       const name = path.slice(path.indexOf('/') + 1)
@@ -127,9 +134,15 @@ export class Engine {
   }
 
   #write(at: number, place: Place, status: number, ms: number, size: number, path: string, reason: string) {
-    this.#lines.push(
-      `<134>${at} ${status} ${ms} ${size} ${address()} HTTP/2.0 GET ${place.name} ${place.domain} ${reason} https://${place.domain}${path}`,
-    )
+    const flags = place.name.split('.')[1] ?? ''
+    const rule = RULES.find((name) => flags.includes(WAY_FLAG[name])) ?? usualRule(this.#plan?.base ?? '')
+    if (rule === 'off') return
+    const from = address()
+    const [client, seen] =
+      rule === 'full'
+        ? [from, path]
+        : [`~${from.includes(':') ? from.replace(/::.*/, '::') : from.replace(/\d+$/, '0')}`, path.replace(/\?.*/, '')]
+    this.#lines.push(`<134>${at} ${status} ${ms} ${size} ${client} HTTP/2.0 GET ${place.name} ${place.domain} ${reason} ${seen}`)
   }
 
   #live() {
@@ -165,6 +178,10 @@ export class Engine {
       this.#front.dcon += some(expected * DROPPED)
     }
     this.#lines = [...this.#lines.slice(0, fresh), ...this.#lines.slice(fresh).toSorted()].slice(-LINES)
+  }
+
+  askOld(): Promise<string[]> {
+    return Promise.resolve([])
   }
 
   async ask(command: string): Promise<string> {
@@ -209,6 +226,14 @@ export class Engine {
         `Idle_pct: ${Math.round(98 - 2 * Math.random())}`,
         `SslFrontendKeyRate: ${Math.round(Math.random() * 3)}`,
       ].join('\n')
+    if (command === 'show table sockets')
+      return this.#places
+        .filter(({ id }, index, all) => SOCKETS[id] && all.findIndex((place) => place.id === id) === index)
+        .map(
+          ({ name, id }) =>
+            `0x7f00: key=${name.split('.')[0]} use=1 exp=86400000 shard=0 conn_cur=${Math.round(SOCKETS[id]! * (0.7 + 0.6 * wave(now / 1000)))}`,
+        )
+        .join('\n')
     if (command === 'show events requests') return this.#lines.join('\n')
     if (command === 'show table tallies')
       return [...this.#tallies].map(([key, count]) => `0x7f00: key=${key} use=0 exp=80000000 shard=0 gpc0=${count}`).join('\n')

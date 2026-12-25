@@ -4,8 +4,28 @@ import { openWorld, proxyHost } from './welt.ts'
 
 test('ohne Anmeldung kommt niemand an die Daten', async (t) => {
   const { ask } = await openWorld(t, { start: false })
-  assert.deepEqual((await ask('GET', 'session')).body, { user: null, setup: true, version: '0.0.0', demo: false })
-  for (const path of ['overview', 'hosts', 'settings', 'users', 'config', 'requests', 'gibt-es-nicht'])
+  assert.deepEqual((await ask('GET', 'session')).body, {
+    user: null,
+    setup: true,
+    version: '0.0.0',
+    demo: false,
+    code: false,
+    ways: [],
+  })
+  for (const path of [
+    'overview',
+    'me',
+    'live',
+    'machine',
+    'providers',
+    'templates',
+    'hosts',
+    'settings',
+    'users',
+    'config',
+    'requests',
+    'gibt-es-nicht',
+  ])
     assert.equal((await ask('GET', path)).status, 401, path)
   assert.equal((await ask('POST', 'hosts', proxyHost(['a.example.com'], 80))).status, 401)
 })

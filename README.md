@@ -35,19 +35,32 @@ Fairway schickt Besucher deiner Domains an die richtigen Dienste in deinem Netz 
     <td>Eigene Fehlerseiten mit Vorschau</td>
     <td>Umzug vom NginxProxyManager, erst ansehen, dann übernehmen</td>
   </tr>
+  <tr>
+    <td><img src="docs/bilder/anfragen.webp" alt="Seite Anfragen: jede Sekunde der letzten zwei Minuten im Diagramm, darunter die jüngsten Anfragen"></td>
+    <td><img src="docs/bilder/server.webp" alt="Seite Server: Prozessor, Arbeitsspeicher, Festplatte und Netz live"></td>
+  </tr>
+  <tr>
+    <td>Anfragen live, vollständig, zensiert oder gar nicht festgehalten</td>
+    <td>Werte des Servers, mit Warnungen und für Prometheus</td>
+  </tr>
 </table>
 
-- **Hosts:** Domains mit Diensten verbinden, umleiten oder sperren, mit Platzhaltern wie `*.example.com` und eigenen Zielen für Pfade. WebSockets, HTTP/2 und auf Wunsch HTTP/3 laufen von selbst.
+- **Hosts:** Domains mit Diensten verbinden, umleiten oder sperren, mit Platzhaltern wie `*.example.com` und eigenen Zielen für Pfade. WebSockets, je Host abschaltbar, HTTP/2 und auf Wunsch HTTP/3 laufen von selbst.
 - **Zertifikate:** Let’s Encrypt holt und erneuert sie. Eigene lädst du hoch.
 - **Schutz:** 118 KI-Crawler und 44 Datensammler, bekannte Angriffe, eine Grenze für Anfragen und eine Prüfung im Browser. Wer es immer wieder versucht, wird gesperrt.
+- **Cloudflare:** Je Host einschalten, dann zählt die echte IP-Adresse der Besucher. Auf Wunsch kommt an Cloudflare vorbei niemand hinein.
 - **Suchmaschinen:** Google, Bing und vier weitere kommen immer durch. Wer sich nur so nennt, fliegt auf.
 - **Fehlerseiten:** 502, 503, Wartung und mehr, auf Deutsch und Englisch, mit deinem Logo und deinen Texten oder ganz mit eigenem HTML.
 - **Zugriffslisten:** Nur bestimmte Netze, Personen mit Passwort oder beides.
 - **Streams:** Ganze TCP-Ports weiterleiten, zum Beispiel für Datenbanken oder Spiele.
-- **Leistung:** Verkehr live ansehen und auf Knopfdruck messen, was dein Server schafft.
+- **Vorlagen:** Nextcloud, Home Assistant, Jellyfin und viele andere mit einem Klick eintragen, eigene speichern.
+- **Überwachung:** Anfragen live, Sekunde für Sekunde. Dazu Prozessor, Speicher, Festplatte und Netz mit Warnungen und Messwerten für Prometheus.
+- **Datenschutz:** Anfragen vollständig, zensiert oder gar nicht festhalten, für alle oder je Host, und immer nur im Arbeitsspeicher.
+- **Leistung:** Auf Knopfdruck messen, was dein Server schafft.
+- **Anmeldung:** Passkeys, zweiter Faktor und GitHub, Google, Discord oder dein eigener Dienst mit OpenID Connect.
 - **Protokoll und Zugänge:** Sehen, wer was geändert hat, und trennen, wer verwalten und wer nur ansehen darf.
 
-Noch nicht dabei sind Platzhalter-Zertifikate von Let’s Encrypt, Anmelden mit zweitem Faktor und Streams über UDP.
+Noch nicht dabei sind Platzhalter-Zertifikate von Let’s Encrypt und Streams über UDP.
 
 ## Schnell
 
@@ -93,11 +106,13 @@ Alle Wege, auch ohne Docker, stehen in der [Anleitung zur Installation](docs/ins
 
 | Anleitung                                    | Darin steht                                                                 |
 | -------------------------------------------- | --------------------------------------------------------------------------- |
-| [Installation](docs/installation.md)         | Skript, Docker Compose, ohne Docker, der erste Host, HTTP/3, IPv6           |
+| [Installation](docs/installation.md)         | Skript, Docker Compose, ohne Docker, der erste Host, Cloudflare, IPv6       |
 | [Die .env erklärt](docs/env.md)              | Fertige Beispiele, jede Variable, typische Fehler                           |
 | [Schutz](docs/schutz.md)                     | Bots, KI-Crawler, die Prüfung im Browser, Sperren und wo der Schutz aufhört |
 | [Fehlerseiten](docs/fehlerseiten.md)         | Welche es gibt, wie du sie anpasst, eigenes HTML, Wartung                   |
 | [Umzug vom NginxProxyManager](docs/umzug.md) | Auf demselben Server, im Browser, von einem anderen Server und zurück       |
+| [Anmeldung](docs/anmeldung.md)               | Passkeys, zweiter Faktor, GitHub, Google, Discord und OpenID Connect        |
+| [Überwachung](docs/ueberwachung.md)          | Anfragen live, Datenschutzmodus, Werte des Servers, WebSockets, Prometheus  |
 | [Betrieb](docs/betrieb.md)                   | Aktualisieren, sichern, umziehen, Passwort vergessen, ausgesperrt           |
 | [Leistung](docs/leistung.md)                 | Alle Messwerte, wie sie entstanden sind und wie du selbst misst             |
 | [Entwicklung](docs/entwicklung.md)           | Mitprogrammieren, Tests, Demo, neue Version                                 |

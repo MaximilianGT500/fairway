@@ -4,10 +4,12 @@ import { domainToASCII } from 'node:url'
 import { z } from 'zod'
 import {
   OPEN,
+  PROVIDERS,
   type AccessInput,
   type GeneralSettings,
   type HostInput,
   type PageLook,
+  type ProviderInput,
   type ShieldSettings,
   type StreamInput,
 } from '../shared/types.ts'
@@ -79,6 +81,15 @@ const guard = {
   harden: z.boolean().default(false),
   ownErrors: z.boolean().default(false),
   pause: z.boolean().default(false),
+  sockets: z.boolean().default(true),
+  idle: z
+    .number('Trag eine Zahl ein')
+    .int('Trag eine ganze Zahl ein')
+    .min(1, 'Mindestens eine Minute')
+    .max(10_080, 'Höchstens eine Woche')
+    .default(OPEN.idle),
+  cloudflare: z.enum(['off', 'on', 'only']).default('off'),
+  log: z.enum(['same', 'full', 'short', 'off']).default('same'),
 }
 
 export const hostInput = z
@@ -127,7 +138,7 @@ export const hostInput = z
   })
   .transform((host): HostInput => ({
     ...host,
-    ...(host.kind === 'proxy' ? {} : OPEN),
+    ...(host.kind === 'proxy' ? {} : { ...OPEN, cloudflare: host.cloudflare, log: host.log }),
     target: host.kind === 'proxy' ? host.target : null,
     paths: host.kind === 'proxy' ? host.paths : [],
     redirect: host.kind === 'redirect' ? host.redirect : null,
@@ -214,6 +225,13 @@ const email = z.email('Trag eine gültige E-Mail-Adresse ein').max(200, 'Höchst
 const password = z.string().min(10, 'Nimm mindestens 10 Zeichen').max(200, 'Höchstens 200 Zeichen')
 const person = z.string().trim().min(1, 'Trag einen Namen ein').max(80, 'Höchstens 80 Zeichen')
 
+const share = z
+  .number('Trag eine Zahl ein')
+  .int('Trag eine ganze Zahl ein')
+  .min(0, 'Zwischen 0 und 100')
+  .max(100, 'Zwischen 0 und 100')
+  .default(0)
+
 export const settingsInput = z
   .object({
     fallback: z.enum(['page', 'close', 'redirect']),
@@ -222,8 +240,11 @@ export const settingsInput = z
     staging: z.boolean(),
     http3: z.boolean(),
     compress: z.boolean(),
-    watchRequests: z.boolean(),
+    log: z.enum(['full', 'short', 'off']),
     trusted: z.array(network).max(500, 'Höchstens 500 Netze'),
+    warnCpu: share,
+    warnMemory: share,
+    warnDisk: share,
   })
   .transform((settings, context): GeneralSettings => {
     if (settings.fallback !== 'redirect') return { ...settings, fallbackUrl: '' }
@@ -293,4 +314,35 @@ export const userChange = z.object({
   password: z.union([z.literal(''), password]).default(''),
 })
 export const passwordInput = z.object({ current: z.string(), next: password })
+export const codeInput = z.object({ code: z.string().trim().max(40) })
+export const confirmInput = z.object({ password: z.string() })
+export const passkeyInput = z.object({ ticket: z.string().max(100), response: z.looseObject({ id: z.string().max(2000) }) })
+export const passkeyName = z.object({ name: z.string().trim().max(60, 'Höchstens 60 Zeichen').default('') })
+
+export const providerInput = z
+  .object({
+    kind: z.enum(['github', 'google', 'discord', 'oidc']),
+    name: z.string().trim().max(40, 'Höchstens 40 Zeichen').default(''),
+    issuer: z.string().trim().default(''),
+    clientId: z.string().trim().min(1, 'Trag die Client-ID ein').max(500, 'Höchstens 500 Zeichen'),
+    clientSecret: z.string().trim().max(2000, 'Höchstens 2000 Zeichen').default(''),
+    byEmail: z.boolean().default(false),
+    enabled: z.boolean().default(true),
+  })
+  .transform((provider, context): ProviderInput => {
+    if (provider.kind !== 'oidc') return { ...provider, name: PROVIDERS[provider.kind], issuer: '' }
+    if (!provider.name) context.addIssue({ code: 'custom', path: ['name'], message: 'Trag einen Namen ein, zum Beispiel Authentik' })
+    const issuer = provider.issuer.replace(/\/\.well-known\/openid-configuration\/?$/, '')
+    if (!URL.canParse(issuer) || !isSafeIssuer(new URL(issuer)))
+      context.addIssue({ code: 'custom', path: ['issuer'], message: 'Trag die Adresse des Anbieters ein, sie beginnt mit https://' })
+    return { ...provider, issuer }
+  })
+
+export const isSafeIssuer = ({ protocol, hostname }: URL) =>
+  protocol === 'https:' || (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname))
+
+export const templateInput = z.object({
+  name: z.string().trim().min(1, 'Trag einen Namen ein').max(60, 'Höchstens 60 Zeichen'),
+  hostId: z.number().int(),
+})
 export const measureInput = z.object({ kind: z.enum(['http', 'https', 'handshake']) })

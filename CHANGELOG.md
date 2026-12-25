@@ -2,6 +2,39 @@
 
 Alle wichtigen Änderungen an Fairway stehen in dieser Datei. Die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.3.0 (2026-12-25)
+
+Anmelden mit Passkey, zweitem Faktor oder über GitHub und andere, Anfragen live im Diagramm, Werte des Servers, fertige Vorlagen, die echte IP-Adresse hinter Cloudflare und ein Datenschutzmodus.
+
+### Neu
+
+- **Passkeys**: Mit Fingerabdruck, Gesicht oder PIN anmelden. [So geht es](docs/anmeldung.md#passkeys)
+- **Zweiter Faktor** mit einer App und acht Ersatzcodes. Ist beides weg, hilft `sudo fairway second <E-Mail>`
+- **Anmelden über andere Dienste**: GitHub, Google, Discord und alles mit OpenID Connect, zum Beispiel Authentik oder Keycloak. Hinein kommt nur, wer schon einen Zugang hat
+- **Seite „Konto“**: Passkeys, zweiter Faktor, verbundene Dienste und alle Geräte, auf denen du angemeldet bist, zum Abmelden
+- **Anfragen live**: Ein Diagramm mit jeder Sekunde der letzten zwei Minuten, unter **Anfragen** und in der Übersicht
+- **Seite „Server“**: Prozessor, Arbeitsspeicher, Festplatte, Netz und Temperatur, live und bis zu einer Woche zurück. Wird es eng, steht es in der Übersicht. [Mehr dazu](docs/ueberwachung.md)
+- **Messwerte für Prometheus** unter `/metrics`, nur mit Schlüssel und erst, wenn du sie einschaltest
+- **WebSockets je Host** erlauben oder sperren und festlegen, wann stille Verbindungen enden. Wie viele offen sind, siehst du beim Host
+- **Vorlagen**: 27 fertige, von Nextcloud über Home Assistant bis Solva. Eigene Hosts speicherst du als Vorlage
+- **Cloudflare je Host**: Fairway übernimmt die echte IP-Adresse der Besucher, für Anfragen, Sperren, Grenzen, Zugriffslisten und den Dienst dahinter. Auf Wunsch weist es alle ab, die an Cloudflare vorbei kommen. Die Netze von Cloudflare hält es selbst aktuell. [So geht es](docs/installation.md#hinter-cloudflare)
+- **Datenschutzmodus**: Anfragen vollständig, zensiert oder gar nicht festhalten, für alle Hosts oder je Host. Zensiert wird schon im Proxy, bevor etwas im Arbeitsspeicher landet. [Mehr dazu](docs/ueberwachung.md#datenschutzmodus)
+
+### Geändert
+
+- Das Passwort änderst du jetzt unter **Konto**, ein Klick auf deinen Namen führt dorthin
+- **Anfragen mitschreiben** steht in den Einstellungen jetzt unter **Datenschutz**. Deine Auswahl zieht mit um
+
+### Behoben
+
+- Lief eine Domain über Cloudflare, ohne dass Fairway davon wusste, konnte ein Angreifer eine Adresse von Cloudflare sperren lassen und damit viele andere Besucher aussperren. Solche Adressen sperrt Fairway nicht mehr von selbst
+- Hinter Cloudflare oder einem anderen Proxy teilen sich viele Besucher eine Verbindung. Wurde einer davon gesperrt, trennte Fairway sie für alle. Jetzt bekommt nur der Gesperrte eine Absage
+- Ein Zertifikat von Let’s Encrypt lässt sich auch erneuern, wenn ein Proxy davor alles auf HTTPS umleitet
+
+### Update
+
+`sudo fairway update` genügt, mit Docker Compose allein `docker compose pull` und `docker compose up -d`. Alle bleiben angemeldet, und deine Hosts verhalten sich wie bisher.
+
 ## 1.2.0 (2026-12-25)
 
 Mit `0.0.0.0` als Ziel erreichst du jetzt Dienste, die direkt auf deinem Server laufen.

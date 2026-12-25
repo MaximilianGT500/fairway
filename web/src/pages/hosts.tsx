@@ -1,10 +1,11 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   HOST_KINDS,
   type AiRule,
   type CheckRule,
+  type CloudflareRule,
   type Host,
   type HostDetails,
   type HostKind,
@@ -14,15 +15,16 @@ import {
   type Tone,
 } from '@shared/types.ts'
 import { ColumnChart } from '../charts/columns.tsx'
-import { send, useAdmin, useApi, useSend } from '../lib/api.ts'
+import { ApiError, send, useAdmin, useApi, useSend } from '../lib/api.ts'
 import { count, date, duration } from '../lib/format.ts'
 import { announce } from '../lib/live.ts'
 import { useFilters } from '../lib/search.ts'
-import { Button, SearchField, Segments, Select } from '../ui/controls.tsx'
+import { Button, Field, Input, SearchField, Segments, Select } from '../ui/controls.tsx'
 import { Empty, Facts, Loaded, Page, Section } from '../ui/layout.tsx'
 import { StatusMark } from '../ui/marks.tsx'
-import { complain, Confirm, Drawer } from '../ui/overlay.tsx'
+import { complain, Confirm, Dialog, Drawer, notify } from '../ui/overlay.tsx'
 import { Table, type Column } from '../ui/table.tsx'
+import { LOG_TEXT } from './log.ts'
 import { ANSWERS, bucketTitle, spanOf, SPANS } from './overview.tsx'
 
 const STATES: { value: Tone | ''; label: string }[] = [
@@ -96,6 +98,53 @@ const COLUMNS: Column<HostView>[] = [
 const yes = (value: boolean) => (value ? 'An' : 'Aus')
 export const AI_TEXT: Record<AiRule, string> = { allow: 'Erlaubt', training: 'Training abgewiesen', all: 'Alle abgewiesen' }
 export const CHECK_TEXT: Record<CheckRule, string> = { off: 'Nie', suspicious: 'Verdächtige', all: 'Alle' }
+const CLOUDFLARE_TEXT: Record<CloudflareRule, string> = { off: 'Nein', on: 'Davor', only: 'Nur darüber' }
+
+function SaveTemplate({ host }: { host: HostDetails }) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const save = useSend((title: string) => send('POST', 'templates', { name: title, hostId: host.id }), ['templates'])
+  const problem = save.error instanceof ApiError ? (save.error.fields.name ?? save.error.message) : save.error?.message
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Als Vorlage speichern</Button>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Als Vorlage speichern">
+        <form
+          className="grid gap-5"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault()
+            save.mutate(name, {
+              onSuccess: () => {
+                setOpen(false)
+                setName('')
+                notify('Vorlage gespeichert', 'Du findest sie, wenn du einen Host anlegst.')
+              },
+            })
+          }}
+        >
+          <Field label="Name" error={problem} hint="Gespeichert wird alles außer den Domains.">
+            {(id) => (
+              <Input
+                id={id}
+                autoFocus
+                placeholder="Interne Apps"
+                value={name}
+                aria-invalid={Boolean(problem)}
+                onChange={(event) => setName(event.target.value)}
+              />
+            )}
+          </Field>
+          <div className="flex justify-end">
+            <Button type="submit" look="solid" busy={save.isPending}>
+              Speichern
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </>
+  )
+}
 
 function Details({ host, onClose }: { host: HostDetails; onClose: () => void }) {
   const [search, setFilters] = useFilters()
@@ -152,6 +201,7 @@ function Details({ host, onClose }: { host: HostDetails; onClose: () => void }) 
               </span>,
             ],
             ...(host.https === 'off' ? [] : [['Immer HTTPS', yes(host.forceHttps)] as [string, string]]),
+            ...(host.cloudflare === 'off' ? [] : [['Cloudflare', CLOUDFLARE_TEXT[host.cloudflare]] as [string, string]]),
             ...(host.kind === 'proxy'
               ? ([
                   ['Zugriff', host.access ?? 'Für alle offen'],
@@ -161,8 +211,10 @@ function Details({ host, onClose }: { host: HostDetails; onClose: () => void }) 
                   ...(host.scrapers ? [['Datensammler', 'Abgewiesen']] : []),
                   ...(host.limit === null ? [] : [['Höchstens', `${count(host.limit)} Anfragen in 10 Sekunden`]]),
                   ['Zwischenspeicher', yes(host.cache)],
+                  ['WebSockets', host.sockets ? (host.openSockets > 0 ? `${count(host.openSockets)} offen` : 'Erlaubt') : 'Gesperrt'],
                 ] as [string, string][])
               : []),
+            ...(host.log === 'same' ? [] : [['Mitschreiben', LOG_TEXT[host.log]] as [string, string]]),
             ['Angelegt', date(host.createdAt)],
           ]}
         />
@@ -196,6 +248,7 @@ function Details({ host, onClose }: { host: HostDetails; onClose: () => void }) 
           >
             {host.enabled ? 'Ausschalten' : 'Einschalten'}
           </Button>
+          <SaveTemplate host={host} />
           <Confirm
             trigger={<Button look="danger">Löschen</Button>}
             title={`${host.domains[0]} löschen?`}

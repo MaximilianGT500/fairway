@@ -5,17 +5,16 @@ import type {
   EventLine,
   Host,
   HostView,
+  MachineView,
   Note,
   Overview,
   Performance,
-  Reason,
-  RequestLine,
   Span,
   State,
   StreamView,
 } from '../shared/types.ts'
 import type { Control } from './control.ts'
-import { hostOf } from './proxy/plan.ts'
+import { MACHINE_SPANS, type MachineWatch } from './machine.ts'
 import { withoutAnswer, type Sampler } from './sampler.ts'
 import type { Store } from './store.ts'
 
@@ -46,40 +45,12 @@ export interface ViewWorld {
   store: Store
   control: Control
   sampler: Sampler
+  machine: MachineWatch
   facts: { version: string | null; library: string | null }
   running: () => boolean
 }
 
-const known = (value: string | undefined) => (value === undefined || value === '-' ? '' : value)
-
-export function parseRequests(text: string): RequestLine[] {
-  return text
-    .split('\n')
-    .flatMap((line): RequestLine[] => {
-      const [at = '', status, ms, size, client, protocol, method, site, host, why, ...rest] = line.replace(/^<\d+>/, '').split(' ')
-      if (!/^\d{12,}$/.test(at) || rest.length === 0) return []
-      const address = rest.join(' ')
-      const path = /^https?:\/\/[^/]+(.*)$/.exec(address)?.[1] ?? address
-      return [
-        {
-          at: Number(at),
-          status: Number(status),
-          ms: Number(ms),
-          bytes: Number(size),
-          client: known(client),
-          protocol: known(protocol),
-          method: known(method),
-          host: known(host),
-          path,
-          hostId: hostOf(site),
-          reason: (known(why) || null) as Reason | null,
-        },
-      ]
-    })
-    .toReversed()
-}
-
-export function createViews({ store, control, sampler, facts, running }: ViewWorld) {
+export function createViews({ store, control, sampler, machine, facts, running }: ViewWorld) {
   const { certificates } = control
   const sums = () =>
     new Map(
@@ -124,6 +95,7 @@ export function createViews({ store, control, sampler, facts, running }: ViewWor
       failures: row?.failed ?? 0,
       time: row && row.requests > 0 && host.kind === 'proxy' ? row.ms / row.requests : null,
       access: host.accessId === null ? null : (lists.get(host.accessId) ?? null),
+      openSockets: sampler.openSockets(host.id),
     }
   }
 
@@ -172,7 +144,22 @@ export function createViews({ store, control, sampler, facts, running }: ViewWor
     })
   }
 
-  const notes = (all: HostView[]): Note[] => [
+  const strain = (): Note[] => {
+    const now = machine.now()
+    if (!now) return []
+    const { warnCpu, warnMemory, warnDisk } = store.settings()
+    const share = (value: { used: number; total: number } | null) => (value && value.total > 0 ? (value.used / value.total) * 100 : 0)
+    const over: [limit: number, value: number, title: string, detail: string][] = [
+      [warnDisk, share(now.disk), 'Der Speicherplatz wird knapp', 'der Festplatte mit den Daten von Fairway sind belegt'],
+      [warnMemory, share(now.memory), 'Der Arbeitsspeicher ist fast voll', 'des Arbeitsspeichers sind belegt'],
+      [warnCpu, machine.pressure() * 100, 'Der Server ist stark ausgelastet', 'Auslastung im Schnitt der letzten fünf Minuten'],
+    ]
+    return over
+      .filter(([limit, value]) => limit > 0 && value >= limit)
+      .map(([, value, title, detail]) => ({ tone: 'wait', title, detail: `${Math.round(value)} % ${detail}`, to: '/server' }))
+  }
+
+  const notes = (all: HostView[], more: Note[]): Note[] => [
     ...(store.settings().alarm
       ? [{ tone: 'wait' as const, title: 'Alarm ist an', detail: 'Fairway prüft jeden Besucher auf allen Hosts', to: '/schutz' }]
       : []),
@@ -203,6 +190,8 @@ export function createViews({ store, control, sampler, facts, running }: ViewWor
         to: '/zertifikate',
         open: String(id),
       })),
+    ...more,
+    ...strain(),
   ]
 
   return {
@@ -210,7 +199,7 @@ export function createViews({ store, control, sampler, facts, running }: ViewWor
     hosts,
     streams,
     buckets,
-    overview(span: Span): Overview {
+    overview(span: Span, more: Note[] = []): Overview {
       const all = hosts()
       const pulse = sampler.pulses().at(-1)
       const recent = sampler.pulses().slice(-12)
@@ -222,8 +211,9 @@ export function createViews({ store, control, sampler, facts, running }: ViewWor
         rate: recent.length > 0 ? recent.reduce((sum, { rate }) => sum + rate, 0) / recent.length : 0,
         time: timed.length > 0 ? timed.reduce((sum, { time }) => sum + time!, 0) / timed.length : null,
         connections: pulse?.connections ?? 0,
+        sockets: sampler.openSockets(),
         buckets: buckets(span),
-        notes: notes(all),
+        notes: notes(all, more),
         busiest: all
           .filter(({ requests }) => requests > 0)
           .toSorted((a, b) => b.requests - a.requests)
@@ -247,6 +237,12 @@ export function createViews({ store, control, sampler, facts, running }: ViewWor
         pulses: sampler.pulses(),
       }
     },
+    machine: (span: Span): MachineView => ({
+      now: machine.now(),
+      own: { fairway: process.memoryUsage?.().rss ?? 0, proxy: memoryOf(sampler.info()?.Pid) },
+      size: MACHINE_SPANS[span].size,
+      rows: machine.rows(span),
+    }),
     access(): AccessView[] {
       const users = store.all<{ access_id: number; name: string }>('select access_id, name from logins order by name')
       const all = control.hosts()

@@ -1,13 +1,23 @@
 import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import { join } from 'node:path'
-import type { AccessMode, Host, PageKind, PathTarget, Settings, Stream, Target } from '../../shared/types.ts'
+import {
+  OPEN,
+  type AccessMode,
+  type Host,
+  type PageKind,
+  type PathTarget,
+  type Settings,
+  type Stream,
+  type Target,
+} from '../../shared/types.ts'
 import { botMap, robotsText } from '../shield/bots.ts'
 import { networkMasks } from './networks.ts'
 import { ERROR_CODES, forProxy, pageHtml, statusOf } from './pages.ts'
 import {
   closedDoors,
   closedDoorsBehind,
+  countSockets,
   doubtVisitors,
   judgeVisitors,
   prepareAnswers,
@@ -18,9 +28,11 @@ import {
   TRUSTED,
   usesOf,
   watchAnswers,
+  watchSockets,
   wrongPassword,
   type ShieldPlaces,
 } from './shield.ts'
+import { censorRequests, PLAIN, realVisitor, refuseDirect, requestRing, WAY_FLAG, wayFlags, waysOf, writeRequests } from './visitor.ts'
 
 export const MAPS = [
   'networks',
@@ -30,10 +42,12 @@ export const MAPS = [
   'challenges',
   'bots',
   'friends',
+  'clouds',
   'crawlers',
   'bans',
   'limits',
   'free',
+  'idles',
   'wildcards',
   'hosts',
 ] as const
@@ -61,6 +75,7 @@ export interface Wishes {
   challenges: Map<string, string>
   settings: Settings
   bans: string[]
+  clouds: string[]
   crawlers: Map<string, string>
   loginKey: string
   passKey: string
@@ -87,11 +102,8 @@ export interface Plan {
   certificates: Map<string, CertificateFile>
 }
 
-export const WATCHED_RATE = 1000
-export const WATCHED_SHARE = 50
-
 const FLAG = {
-  force: 't',
+  ...WAY_FLAG,
   hsts: 'h',
   hstsAll: 's',
   attacks: 'x',
@@ -165,9 +177,9 @@ function accessFlags(rule: AccessRule | undefined): string {
     .join('')
 }
 
-function hostFlags(host: Host, rule: AccessRule | undefined, secured: boolean, alarm: boolean): string {
+function hostFlags(host: Host, rule: AccessRule | undefined, secured: boolean, settings: Settings): string {
   return [
-    secured && host.forceHttps && FLAG.force,
+    wayFlags(host, secured, settings),
     secured && host.forceHttps && host.hsts !== 'off' && FLAG.hsts,
     secured && host.forceHttps && host.hsts === 'all' && FLAG.hstsAll,
     host.blockAttacks && FLAG.attacks,
@@ -176,7 +188,7 @@ function hostFlags(host: Host, rule: AccessRule | undefined, secured: boolean, a
     host.kind === 'redirect' && host.redirect && CODE_FLAGS[host.redirect.code],
     host.kind === 'redirect' && host.redirect?.keepPath && FLAG.keepPath,
     accessFlags(rule),
-    shieldFlags(host, alarm),
+    shieldFlags(host, settings.alarm),
   ]
     .filter(Boolean)
     .join('')
@@ -192,10 +204,11 @@ function pagesFor({ look }: Settings): Map<string, [file: string, content: strin
   return new Map(contents.map(([name, content, end]) => [name, [`${name}-${short(content)}.${end}`, content]]))
 }
 
-const placesFor = (pages: ReturnType<typeof pagesFor>, folder: string, key: string): ShieldPlaces => ({
+const placesFor = (pages: ReturnType<typeof pagesFor>, folder: string, { hosts, settings, passKey }: Wishes): ShieldPlaces => ({
   map: (name) => join(folder, 'maps', `${name}.map`),
   page: (name) => join(folder, 'pages', pages.get(name)![0]),
-  key,
+  key: passKey,
+  shared: waysOf(hosts, settings).behind,
 })
 
 export function planFor(wishes: Wishes, around: Surroundings): Plan {
@@ -218,10 +231,10 @@ export function planFor(wishes: Wishes, around: Surroundings): Plan {
       host,
       rule,
       host.domains.every((domain) => secured.has(domain)),
-      wishes.settings.alarm,
+      wishes.settings,
     )
     const slot = rule ? (1n << BigInt(rule.slot)).toString() : '0'
-    const plain = flags === '' || flags === FLAG.force
+    const plain = PLAIN.test(flags)
     const id = `${host.kind === 'redirect' ? 'r' : host.kind === 'closed' ? 'c' : plain ? 'p' : 'g'}${host.id}`
     let site = `${id}.${flags}.${slot}.0`
     if (host.kind === 'proxy' && host.target) {
@@ -230,6 +243,7 @@ export function planFor(wishes: Wishes, around: Surroundings): Plan {
     }
     if (host.kind === 'proxy' && host.limit !== null) maps.limits.set(id, String(host.limit))
     if (host.kind === 'proxy') for (const path of host.free) maps.free.set(`${id}${path}`, '1')
+    if (host.kind === 'proxy' && host.sockets && host.idle !== OPEN.idle) maps.idles.set(id, String(host.idle * 60_000))
     if (host.kind === 'redirect' && host.redirect)
       maps.redirects.set(id, host.redirect.keepPath ? host.redirect.url.replace(/\/+$/, '') : host.redirect.url)
     for (const domain of host.domains) {
@@ -249,12 +263,13 @@ export function planFor(wishes: Wishes, around: Surroundings): Plan {
   for (const rule of wishes.access) for (const login of rule.logins) maps.users.set(`${1n << BigInt(rule.slot)}.${login}`, '1')
   for (const [token, answer] of wishes.challenges) maps.challenges.set(token, answer)
   for (const network of wishes.settings.friends) maps.friends.set(network, '1')
+  for (const network of wishes.clouds) maps.clouds.set(network, '1')
   for (const network of wishes.bans) maps.bans.set(network, '1')
   for (const [address, name] of wishes.crawlers) maps.crawlers.set(address, name)
   for (const [name, kind] of botMap(wishes.settings.bots)) maps.bots.set(name, kind)
 
   const pages = pagesFor(wishes.settings)
-  const places = placesFor(pages, around.folder, wishes.passKey)
+  const places = placesFor(pages, around.folder, wishes)
   return {
     base: baseConfig(wishes, around, places),
     backends: backendConfig(wishes, around, places),
@@ -271,11 +286,12 @@ function binds(port: number, ipv6: boolean, options = ''): string[] {
 
 const flagged = (flag: keyof typeof FLAG) => `{ var(txn.flags) -m sub ${FLAG[flag]} }`
 const HOST = 'req.hdr(host),host_only,lower'
+const encrypted = (behind: boolean) => (behind ? '{ var(txn.scheme) -m str https }' : '{ ssl_fc }')
 
 export function backendConfig({ hosts, settings, loginKey }: Wishes, { folder }: Surroundings, places: ShieldPlaces): Plan['backends'] {
   const map = (name: MapName) => join(folder, 'maps', `${name}.map`)
   const caching = hosts.some((host) => host.enabled && host.cache)
-  const secure = settings.trusted.length > 0 ? '{ var(txn.scheme) -m str https }' : '{ ssl_fc }'
+  const secure = encrypted(waysOf(hosts, settings).behind)
   const uses = usesOf(hosts, settings.alarm)
   const attacks = [
     `{ path,url_dec -m reg -i ${quote(ATTACKS.path)} }`,
@@ -295,18 +311,19 @@ export function backendConfig({ hosts, settings, loginKey }: Wishes, { folder }:
     `http-request set-var(txn.path) path if ${flagged('paths')}`,
     `http-request set-var(txn.site) var(txn.id),concat(,txn.path),map_beg(${map('paths')}) if ${flagged('paths')}`,
     ...(caching ? [`http-request set-var(txn.asset) bool(true) if ${flagged('cache')} { path_end -i ${ASSETS.join(' ')} }`] : []),
+    ...watchSockets(places, uses),
     ...prepareAnswers(uses, settings.banAfter),
     ...judgeVisitors(places, uses, attacks),
     ...(uses.shield ? doubtVisitors(places, secure, settings.banAfter) : []),
     ...known(`${TRUSTED} !${closed}`),
-    ...refuseVisitors(uses, settings),
+    ...refuseVisitors(places, uses, settings),
     `http-request set-var(txn.inside) src,map_ip_int(${map('networks')},0),and(txn.slot) if ${flagged('network')}`,
     `http-request set-var(txn.login) req.hdr(authorization),hmac(sha256,${loginKey}),hex if ${flagged('login')}`,
     `http-request set-var(txn.known) var(txn.slot),concat(.,txn.login),map_str(${map('users')}) if ${flagged('login')} { var(txn.login) -m found }`,
     `http-request deny status 403 default-errorfiles if ${flagged('network')} !${flagged('either')} !{ var(txn.inside) -m int gt 0 }`,
     `http-request set-var(txn.stranger) bool(true) if ${flagged('login')} !{ var(txn.known) -m found } !${flagged('either')}`,
     `http-request set-var(txn.stranger) bool(true) if ${flagged('login')} !{ var(txn.known) -m found } ${flagged('either')} !{ var(txn.inside) -m int gt 0 }`,
-    ...wrongPassword(stranger, settings.banAfter),
+    ...wrongPassword(places, stranger, settings.banAfter),
     `http-request auth realm Fairway if ${stranger}`,
     `http-request del-header authorization if ${flagged('login')} !${flagged('forwardLogin')}`,
     ...known(TRUSTED),
@@ -328,9 +345,6 @@ export function backendConfig({ hosts, settings, loginKey }: Wishes, { folder }:
   }
 }
 
-const groups = <T>(values: T[], size: number) =>
-  Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, (index + 1) * size))
-
 const hstsRules = (secure: string) => [
   `http-after-response set-header strict-transport-security max-age=63072000 if ${flagged('hsts')} !${flagged('hstsAll')} ${secure}`,
   `http-after-response set-header strict-transport-security ${quote('max-age=63072000; includeSubDomains')} if ${flagged('hstsAll')} ${secure}`,
@@ -346,8 +360,8 @@ export function baseConfig({ hosts, streams, settings }: Wishes, around: Surroun
   const publicPort = httpsPort === 443 ? '' : `:${httpsPort}`
   const tls = ` ssl crt-list ${at('certificates.list')} strict-sni`
   const caching = hosts.some((host) => host.enabled && host.cache)
-  const trusting = settings.trusted.length > 0
-  const secure = trusting ? '{ var(txn.scheme) -m str https }' : '{ ssl_fc }'
+  const ways = waysOf(hosts, settings)
+  const secure = encrypted(ways.behind)
   const answer = `path,field(4,/),map_str(${map('challenges')})`
 
   const entry = [
@@ -356,35 +370,24 @@ export function baseConfig({ hosts, streams, settings }: Wishes, around: Surroun
     ...(settings.http3
       ? [`bind quic4@:${httpsPort}${tls} alpn h3`, ...(ipv6 ? [`bind quic6@:::${httpsPort} v6only${tls} alpn h3`] : [])]
       : []),
-    ...closedDoors(places, settings),
-    ...(settings.watchRequests
-      ? [
-          'log ring@requests len 2048 format raw local0 info',
-          `log-format ${quote('%[request_date(ms)] %ST %Ta %B %ci %HV %HM %[var(txn.site)] %[var(txn.host)] %[var(txn.why)] %HU')}`,
-          `http-request set-log-level silent if { fe_req_rate gt ${WATCHED_RATE} } !{ rand(${WATCHED_SHARE}) 0 }`,
-          `http-request set-var(txn.host) ${HOST} unless { fe_req_rate gt ${WATCHED_RATE} }`,
-        ]
-      : []),
+    ...closedDoors(places, settings, ways.clouding),
+    ...writeRequests(ways, HOST, quote),
     ...(settings.compress
       ? ['filter compression', 'compression direction response', 'compression algo gzip', `compression type ${TEXT_TYPES.join(' ')}`]
       : []),
-    `http-request return status 200 content-type text/plain lf-string ${quote(`%[${answer}]`)} if !{ ssl_fc } { path_beg /.well-known/acme-challenge/ } { ${answer} -m found }`,
+    `http-request return status 200 content-type text/plain lf-string ${quote(`%[${answer}]`)} if { path_beg /.well-known/acme-challenge/ } { ${answer} -m found }`,
     `http-request set-var(txn.site) ${HOST},map_str(${map('hosts')})`,
     `http-request set-var(txn.site) ${HOST},field(2,.,0),map_str(${map('wildcards')}) unless { var(txn.site) -m found }`,
     `http-request set-var(txn.site) str(*),map_str(${map('hosts')}) unless { var(txn.site) -m found }`,
-    ...(trusting
-      ? [
-          ...groups(settings.trusted, 30).map((networks) => `acl trusted src ${networks.join(' ')}`),
-          'http-request set-var(txn.scheme) ssl_fc,iif(https,http)',
-          `http-request set-var(txn.scheme) req.hdr(x-forwarded-proto,-1),lower if trusted { req.hdr(x-forwarded-proto,-1),lower -m str http https }`,
-          `http-request set-src hdr_ip(x-forwarded-for,-1) if trusted { req.hdr(x-forwarded-for) -m found }`,
-          ...closedDoorsBehind(places, settings),
-        ]
-      : []),
+    ...realVisitor(places, ways, settings.trusted),
+    ...censorRequests(ways, settings.log, quote),
+    ...(ways.behind ? closedDoorsBehind(places, settings) : []),
+    ...refuseDirect(places, ways),
     `http-request redirect location ${quote(`https://%[${HOST}]${publicPort}%[pathq]`)} code 308 if !${secure} { var(txn.site) -m sub .${FLAG.force} }`,
+    countSockets,
     'http-request del-header x-forwarded- -m beg',
     'http-request set-header x-real-ip %[src]',
-    `http-request add-header x-forwarded-proto %[${trusting ? 'var(txn.scheme)' : 'ssl_fc,iif(https,http)'}]`,
+    `http-request add-header x-forwarded-proto %[${ways.behind ? 'var(txn.scheme)' : 'ssl_fc,iif(https,http)'}]`,
     'option forwardfor',
     'http-after-response set-header x-powered-by Fairway',
     ...(settings.http3 ? [`http-after-response set-header alt-svc ${quote(`h3=":${httpsPort}"; ma=86400`)} if { ssl_fc }`] : []),
@@ -417,14 +420,14 @@ export function baseConfig({ hosts, streams, settings }: Wishes, around: Surroun
         'hard-stop-after 10m',
         'spread-checks 20',
         'tune.bufsize 32768',
-        'tune.stick-counters 4',
+        'tune.stick-counters 5',
         `tune.memory.hot-size ${hotMemory}`,
         'ssl-default-bind-options ssl-min-ver TLSv1.2',
         'ssl-default-bind-ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305',
         'ssl-default-bind-ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256',
       ],
     ],
-    ...(settings.watchRequests ? [['ring requests', ['format raw', 'maxlen 2048', 'size 1048576']] as [string, string[]]] : []),
+    ...requestRing(ways),
     ...(caching
       ? [['cache assets', ['total-max-size 64', 'max-object-size 2097152', 'max-age 86400', 'process-vary on']] as [string, string[]]]
       : []),

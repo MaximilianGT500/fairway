@@ -37,19 +37,32 @@ The interface is in German for now. The commands on the server, the guides and a
     <td>Error pages that explain, adjustable with a preview</td>
     <td>Move from the NginxProxyManager, look first, then take over</td>
   </tr>
+  <tr>
+    <td><img src="docs/bilder/anfragen.webp" alt="Requests page: every second of the last two minutes in a chart, below it the latest requests"></td>
+    <td><img src="docs/bilder/server.webp" alt="Server page: CPU, memory, disk and network, live"></td>
+  </tr>
+  <tr>
+    <td>Live requests, kept in full, censored or not at all</td>
+    <td>Values of the server, with warnings and for Prometheus</td>
+  </tr>
 </table>
 
-- **Hosts:** Connect domains with services, redirect or block them, with wildcards like `*.example.com` and separate targets for paths. WebSockets, HTTP/2 and, if you like, HTTP/3 just work.
+- **Hosts:** Connect domains with services, redirect or block them, with wildcards like `*.example.com` and separate targets for paths. WebSockets, which you can switch off per host, HTTP/2 and, if you like, HTTP/3 just work.
 - **Certificates:** Let’s Encrypt fetches and renews them. You upload your own.
 - **Protection:** 118 AI crawlers and 44 scrapers, known attacks, a limit for requests and a check in the browser. Whoever keeps trying is blocked.
+- **Cloudflare:** Switch it on per host and the real IP address of the visitors counts. If you like, nobody gets in past Cloudflare.
 - **Search engines:** Google, Bing and four more always get through. Those who only claim the name are found out.
 - **Error pages:** 502, 503, maintenance and more, in German and English, with your logo and your texts or entirely with your own HTML.
 - **Access lists:** Only certain networks, people with a password, or both.
 - **Streams:** Forward whole TCP ports, for example for databases or games.
-- **Performance:** Watch the traffic live and measure at the push of a button what your server can do.
+- **Templates:** Enter Nextcloud, Home Assistant, Jellyfin and many others with one click, save your own.
+- **Monitoring:** Requests live, second by second. Plus CPU, memory, disk and network with warnings and metrics for Prometheus.
+- **Privacy:** Keep requests in full, censored or not at all, for all hosts or per host, and only ever in memory.
+- **Performance:** Measure at the push of a button what your server can do.
+- **Signing in:** Passkeys, a second factor and GitHub, Google, Discord or your own service with OpenID Connect.
 - **Log and accounts:** See who changed what, and separate who may manage and who may only look.
 
-Not included yet are wildcard certificates from Let’s Encrypt, signing in with a second factor and streams over UDP.
+Not included yet are wildcard certificates from Let’s Encrypt and streams over UDP.
 
 ## Fast
 
@@ -93,15 +106,17 @@ All ways, also without Docker, are in the [installation guide](docs/en/installat
 
 ## Guides
 
-| Guide                                                  | What it covers                                                          |
-| ------------------------------------------------------ | ----------------------------------------------------------------------- |
-| [Installation](docs/en/installation.md)                | Script, Docker Compose, without Docker, the first host, HTTP/3, IPv6    |
-| [The .env explained](docs/en/env.md)                   | Ready-made examples, every variable, common mistakes                    |
-| [Protection](docs/en/protection.md)                    | Bots, AI crawlers, the check in the browser, blocking and where it ends |
-| [Error pages](docs/en/error-pages.md)                  | Which there are, how to adjust them, HTML of your own, maintenance      |
-| [Moving from the NginxProxyManager](docs/en/moving.md) | On the same server, in the browser, from another server and back        |
-| [Operations](docs/en/operations.md)                    | Updating, backing up, moving, forgotten password, locked out            |
-| [Performance](docs/en/performance.md)                  | All measurements, how they were made and how to measure yourself        |
+| Guide                                                  | What it covers                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| [Installation](docs/en/installation.md)                | Script, Docker Compose, without Docker, the first host, Cloudflare, IPv6  |
+| [The .env explained](docs/en/env.md)                   | Ready-made examples, every variable, common mistakes                      |
+| [Protection](docs/en/protection.md)                    | Bots, AI crawlers, the check in the browser, blocking and where it ends   |
+| [Error pages](docs/en/error-pages.md)                  | Which there are, how to adjust them, HTML of your own, maintenance        |
+| [Moving from the NginxProxyManager](docs/en/moving.md) | On the same server, in the browser, from another server and back          |
+| [Signing in](docs/en/signing-in.md)                    | Passkeys, second factor, GitHub, Google, Discord and OpenID Connect       |
+| [Monitoring](docs/en/monitoring.md)                    | Live requests, privacy mode, values of the server, WebSockets, Prometheus |
+| [Operations](docs/en/operations.md)                    | Updating, backing up, moving, forgotten password, locked out              |
+| [Performance](docs/en/performance.md)                  | All measurements, how they were made and how to measure yourself          |
 
 The [development guide](docs/entwicklung.md) and the [changelog](CHANGELOG.md) are in German.
 

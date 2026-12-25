@@ -14,7 +14,8 @@ Fairway läuft als ein Container auf deinem Server. Danach nimmt es Besucher auf
 - [Streams](#streams)
 - [HTTP/3](#http3)
 - [IPv6](#ipv6)
-- [Hinter Cloudflare oder einem anderen Proxy](#hinter-cloudflare-oder-einem-anderen-proxy)
+- [Hinter Cloudflare](#hinter-cloudflare)
+- [Hinter einem anderen Proxy](#hinter-einem-anderen-proxy)
 - [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt)
 
 ## Das brauchst du
@@ -129,6 +130,8 @@ Danach öffnest du `http://localhost:8098` und meldest dich mit `emi@example.com
 4. Trag die Domain ein, zum Beispiel `app.example.com`, und als Ziel Name oder IP-Adresse und Port deines Dienstes.
 5. Klick auf **Host anlegen**.
 
+Für bekannte Apps wie Nextcloud, Home Assistant oder Jellyfin wählst du vorher eine **Vorlage**. Sie trägt Port und passende Einstellungen ein und sagt dir, was du in der App noch ändern musst. Einen fertigen Host speicherst du mit **Als Vorlage speichern** für das nächste Mal.
+
 Der Host ist sofort erreichbar. Das Zertifikat kommt kurz danach von selbst, ab dann führt `http://` auf `https://`. Fairway erneuert es, sobald ein Drittel der Laufzeit übrig ist.
 
 Ohne Domain ist die Oberfläche absichtlich nur auf dem Server selbst offen. Von deinem Rechner aus kommst du mit einem SSH-Tunnel hin, danach stimmt die Adresse aus Schritt 1 auch dort:
@@ -171,6 +174,8 @@ sudo fairway domain fairway.example.com
 
 Dasselbe erreichst du von Hand mit einem Host, der als Ziel `127.0.0.1` und Port `8098` hat. Wähl dort unter **Wer darf hinein** am besten eine Zugriffsliste, die nur dein eigenes Netz erlaubt.
 
+Unter der eigenen Domain gehen auch [Passkeys](anmeldung.md#passkeys).
+
 ## Streams
 
 Ein Stream leitet einen ganzen Port weiter, für Dienste, die kein HTTP sprechen. In Docker gibst du den Port zusätzlich frei. Leg dafür eine `compose.override.yaml` neben die `compose.yaml`:
@@ -208,9 +213,24 @@ docker compose down
 docker compose up -d
 ```
 
-## Hinter Cloudflare oder einem anderen Proxy
+## Hinter Cloudflare
 
-Steht noch etwas vor Fairway, kommen alle Besucher scheinbar von dort. Trag die Netze dieses Proxys unter **Einstellungen › Vorgeschaltete Proxys** ein. Nur von diesen Adressen übernimmt Fairway die echte IP-Adresse aus `X-Forwarded-For`, alle anderen Angaben verwirft es. Ohne den Eintrag würde der [Schutz](schutz.md) den ganzen Proxy sperren statt eines einzelnen Angreifers.
+Steht der DNS-Eintrag einer Domain bei Cloudflare auf **Proxied**, kommt jede Anfrage von Cloudflare und nicht mehr vom Besucher. Wähl dann beim Host unter **Cloudflare davor**:
+
+- **Ja**: Fairway übernimmt die echte IP-Adresse des Besuchers und ob er über HTTPS kam. Das gilt für Anfragen, Sperren, Grenzen, Zugriffslisten und den Dienst dahinter.
+- **Ja, nur darüber**: Dasselbe, und wer an Cloudflare vorbei direkt zu deinem Server kommt, wird abgewiesen. Nur die Netze unter **Schutz › Ausnahmen** dürfen das weiter.
+
+Solche Angaben glaubt Fairway nur Anfragen aus den [Netzen von Cloudflare](https://www.cloudflare.com/ips/). Bei allen anderen entfernt es sie, damit auch dein Dienst nicht auf gefälschte hereinfällt. Die Liste der Netze ist eingebaut. Solange ein Host den Schalter nutzt, holt Fairway einmal am Tag die aktuelle von `www.cloudflare.com`. Vergisst du den Schalter, steht es nach ein paar Anfragen in der **Übersicht**.
+
+**Zertifikat**: Am einfachsten legst du bei Cloudflare ein Ursprungszertifikat an, lädst es unter **Zertifikate** hoch, wählst beim Host **Eigenes Zertifikat** und stellst bei Cloudflare unter **SSL/TLS** auf **Full (strict)**. Let’s Encrypt geht auch. Ist bei Cloudflare **Always Use HTTPS** an, schalte es aus, bis das erste Zertifikat da ist. Das Erneuern klappt danach auch damit.
+
+**Tunnel**: Mit `cloudflared` kommen die Anfragen aus deinem eigenen Netz. Trag das Netz des Tunnels unter **Einstellungen › Vorgeschaltete Proxys** ein, den Schalter beim Host brauchst du dann nicht.
+
+**IPv6**: Hat der DNS-Eintrag auch eine IPv6-Adresse, braucht das Docker-Netz ebenfalls [IPv6](#ipv6). Sonst sieht Fairway nur die Adresse von Docker und erkennt Cloudflare nicht.
+
+## Hinter einem anderen Proxy
+
+Steht noch ein eigener Proxy vor Fairway, kommen alle Besucher scheinbar von dort. Trag sein Netz unter **Einstellungen › Vorgeschaltete Proxys** ein. Nur von diesen Adressen übernimmt Fairway die echte IP-Adresse aus `X-Forwarded-For`, alle anderen Angaben verwirft es. Ohne den Eintrag würde der [Schutz](schutz.md) den ganzen Proxy sperren statt eines einzelnen Angreifers.
 
 ## Wenn etwas nicht klappt
 
@@ -218,6 +238,7 @@ Steht noch etwas vor Fairway, kommen alle Besucher scheinbar von dort. Trag die 
 - **„port is already allocated“ beim Start**: Ein anderes Programm belegt Port 80 oder 443, oft ein Webserver oder der alte Proxy. `sudo ss -ltnp 'sport = :80'` zeigt, welches.
 - **Besucher sehen „Der Dienst ist gerade nicht erreichbar“**: Fairway kommt nicht an das Ziel. Der Grund steht unter **Hosts** beim Host. In Docker fehlt meistens das gemeinsame Netz.
 - **Eine App kommt nicht mehr durch**: Vielleicht hält die Prüfung sie auf. Unter **Anfragen** steht der Grund, [Pfade ohne Prüfung](schutz.md#apps-und-schnittstellen) lassen sie wieder durch.
+- **Alle sehen eine Fehlerseite mit dem Grund „Nur über Cloudflare“**: Der DNS-Eintrag steht bei Cloudflare nicht auf **Proxied**, oder dem Docker-Netz fehlt [IPv6](#ipv6).
 - **Du bist selbst gesperrt**: `sudo fairway unban` zeigt alle gesperrten Adressen, mit einer Adresse dahinter gibt der Befehl sie frei.
 - **Passwort vergessen**: `sudo fairway password emi@example.com` setzt ein neues und zeigt es an.
 - **Etwas anderes**: `sudo fairway logs` zeigt, was Fairway zuletzt gemeldet hat. Damit kannst du ein [Issue](https://github.com/MaximilianGT500/fairway/issues) eröffnen.

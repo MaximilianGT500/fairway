@@ -120,6 +120,69 @@ const STEPS = [
     count integer not null,
     primary key (at, host_id, reason)
   ) strict, without rowid;`,
+  `alter table users add column second text;
+  alter table users add column second_step integer not null default 0;
+  alter table sessions add column created_at integer not null default 0;
+  alter table sessions add column seen_at integer not null default 0;
+  alter table sessions add column confirmed_at integer not null default 0;
+  alter table sessions add column agent text not null default '';
+  alter table sessions add column address text not null default '';
+  alter table sessions add column way text not null default '';
+  create table passkeys (
+    id text primary key,
+    user_id integer not null references users(id) on delete cascade,
+    name text not null,
+    key text not null,
+    counter integer not null,
+    transports text not null,
+    created_at integer not null,
+    used_at integer
+  ) strict, without rowid;
+  create table codes (
+    user_id integer not null references users(id) on delete cascade,
+    hash text not null,
+    primary key (user_id, hash)
+  ) strict, without rowid;
+  create table providers (
+    id integer primary key autoincrement,
+    kind text not null,
+    name text not null,
+    issuer text not null,
+    client_id text not null,
+    client_secret text not null,
+    by_email integer not null,
+    enabled integer not null,
+    created_at integer not null
+  ) strict;
+  create table identities (
+    provider_id integer not null references providers(id) on delete cascade,
+    subject text not null,
+    user_id integer not null references users(id) on delete cascade,
+    label text not null,
+    created_at integer not null,
+    primary key (provider_id, subject)
+  ) strict, without rowid;
+  create table templates (
+    id integer primary key autoincrement,
+    name text not null unique collate nocase,
+    data text not null,
+    created_at integer not null
+  ) strict;
+  create table machine (
+    span integer not null,
+    at integer not null,
+    samples integer not null,
+    cpu real not null,
+    top real not null,
+    memory real not null,
+    disk real not null,
+    received integer not null,
+    sent integer not null,
+    primary key (span, at)
+  ) strict, without rowid;
+  update settings set value = json_set(
+    json_remove(value, '$.watchRequests'), '$.log', case json_extract(value, '$.watchRequests') when 0 then 'off' else 'full' end
+  ) where name = 'settings';`,
 ]
 
 export const STORE_VERSION = STEPS.length
@@ -131,13 +194,16 @@ export const DEFAULT_SETTINGS: Settings = {
   staging: false,
   http3: false,
   compress: true,
-  watchRequests: true,
+  log: 'full',
   trusted: [],
   alarm: false,
   banAfter: 10,
   banMinutes: 60,
   friends: [],
   bots: [],
+  warnCpu: 90,
+  warnMemory: 95,
+  warnDisk: 90,
   look: DEFAULT_LOOK,
 }
 
@@ -189,6 +255,11 @@ export function openStore(path: string) {
     setupCode: () => secret('setupCode', () => randomBytes(5).toString('hex').toUpperCase()),
     probeName: `probe-${secret('probe', () => randomBytes(12).toString('hex'))}.fairway.internal`,
     secret,
+    known: (name: string) => one<{ value: string }>('select value from settings where name = ?', name)?.value ?? null,
+    keep(name: string, value: string | null) {
+      if (value === null) run('delete from settings where name = ?', name)
+      else run('insert into settings (name, value) values (?, ?) on conflict (name) do update set value = excluded.value', name, value)
+    },
     settings(): Settings {
       const saved = one<{ value: string }>("select value from settings where name = 'settings'")
       const known = saved ? (JSON.parse(saved.value) as Partial<Settings>) : {}

@@ -1,31 +1,39 @@
 import { useNavigate, useParams } from '@tanstack/react-router'
-import { Plus, X } from 'lucide-react'
+import { LayoutTemplate, Plus, X } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import {
   OPEN,
   type AccessView,
   type AiRule,
   type CheckRule,
+  type CloudflareRule,
   type Host,
   type HostInput,
   type HostKind,
+  type HostTemplate,
   type HostView,
   type Hsts,
   type HttpsMode,
+  type LogRule,
   type RedirectCode,
   type Saved,
   type Scheme,
+  type Settings,
   type Target,
 } from '@shared/types.ts'
+import type { ReadyTemplate } from '@shared/templates.ts'
 import { ApiError, send, useApi, useSend } from '../lib/api.ts'
 import { announce } from '../lib/live.ts'
-import { Button, Field, Input, ListInput, Segments, Select, SwitchField } from '../ui/controls.tsx'
+import { Button, Choice, Field, Input, ListInput, Segments, Select, SwitchField } from '../ui/controls.tsx'
 import { Columns, Loaded, Page, Section } from '../ui/layout.tsx'
 import { complain } from '../ui/overlay.tsx'
+import { LOG_HINTS, LOG_TEXT } from './log.ts'
+import { TemplatePicker } from './template-picker.tsx'
 
 type Place = Omit<Target, 'port'> & { port: string }
 
-interface Draft extends Omit<HostInput, 'target' | 'paths' | 'redirect' | 'limit'> {
+interface Draft extends Omit<HostInput, 'target' | 'paths' | 'redirect' | 'limit' | 'idle'> {
+  idle: `${number}`
   limit: string | null
   target: Place
   paths: (Place & { path: string; key: number })[]
@@ -100,11 +108,40 @@ const CHECK_HINTS: Record<CheckRule, string> = {
   all: 'Jeder Besucher sieht einmal in zwölf Stunden kurz die Prüfung. Apps und Schnittstellen kommen nicht durch, echte Suchmaschinen schon.',
 }
 
+const CLOUDFLARE: { value: CloudflareRule; label: string }[] = [
+  { value: 'off', label: 'Nein' },
+  { value: 'on', label: 'Ja' },
+  { value: 'only', label: 'Ja, nur darüber' },
+]
+const CLOUDFLARE_HINTS: Record<CloudflareRule, string> = {
+  off: 'Schalte es ein, wenn der DNS-Eintrag bei Cloudflare auf Proxied steht. Sonst sieht Fairway statt der Besucher nur Cloudflare.',
+  on: 'Fairway übernimmt die echte IP-Adresse der Besucher. Das glaubt es nur Anfragen aus den Netzen von Cloudflare.',
+  only: 'Wie Ja. Wer an Cloudflare vorbei direkt zu deinem Server kommt, wird abgewiesen. Nur die Ausnahmen unter Schutz dürfen das.',
+}
+const LOGS: { value: LogRule | 'same'; label: string }[] = [
+  { value: 'same', label: 'Wie in den Einstellungen' },
+  { value: 'full', label: LOG_TEXT.full },
+  { value: 'short', label: LOG_TEXT.short },
+  { value: 'off', label: LOG_TEXT.off },
+]
+
+const IDLE: { value: `${number}`; label: string }[] = [
+  { value: '10', label: '10 Minuten' },
+  { value: '120', label: '2 Stunden' },
+  { value: '720', label: '12 Stunden' },
+  { value: '1440', label: '1 Tag' },
+  { value: '10080', label: '1 Woche' },
+]
+
 const EMPTY: Place = { scheme: 'http', host: '', port: '', verify: false }
 const place = (target: Target | null): Place => (target ? { ...target, port: String(target.port) } : EMPTY)
 const target = ({ scheme, host, port, verify }: Place) => ({ scheme, host, port: port.trim() === '' ? null : Number(port), verify })
 
-const draftOf = (host: Host | null): Draft => ({
+const draftOf = (host: Partial<Host> | null): Draft => ({
+  cloudflare: host?.cloudflare ?? OPEN.cloudflare,
+  log: host?.log ?? OPEN.log,
+  sockets: host?.sockets ?? OPEN.sockets,
+  idle: `${host?.idle ?? OPEN.idle}`,
   ai: host?.ai ?? OPEN.ai,
   scrapers: host?.scrapers ?? OPEN.scrapers,
   check: host?.check ?? OPEN.check,
@@ -127,8 +164,9 @@ const draftOf = (host: Host | null): Draft => ({
   enabled: host?.enabled ?? true,
 })
 
-const inputOf = ({ target: goal, paths, redirect, limit, ...rest }: Draft) => ({
+const inputOf = ({ target: goal, paths, redirect, limit, idle, ...rest }: Draft) => ({
   ...rest,
+  idle: Number(idle),
   limit: limit === null ? null : Number(limit),
   target: rest.kind === 'proxy' ? target(goal) : null,
   paths: rest.kind === 'proxy' ? paths.map(({ path, ...entry }) => ({ path, ...target(entry) })) : [],
@@ -190,32 +228,13 @@ function TargetFields({
   )
 }
 
-function Choice<T extends string>({
-  label,
-  value,
-  options,
-  hint,
-  onChange,
-}: {
-  label: string
-  value: T
-  options: { value: T; label: string }[]
-  hint: string
-  onChange: (value: T) => void
-}) {
-  return (
-    <div className="grid gap-1.5">
-      <span className="text-sm font-medium">{label}</span>
-      <Segments label={label} value={value} options={options} onChange={onChange} />
-      <p className="max-w-prose text-xs text-faint">{hint}</p>
-    </div>
-  )
-}
-
 function Form({ host }: { host: Host | null }) {
   const navigate = useNavigate()
   const [draft, setDraft] = useState(() => draftOf(host))
+  const [picking, setPicking] = useState(false)
+  const [chosen, setChosen] = useState<{ name: string; hint?: string | undefined } | null>(null)
   const lists = useApi<AccessView[]>('access')
+  const usual = useApi<Settings>('settings').data?.log ?? 'full'
   const save = useSend(
     (input: Draft) =>
       host ? send<Saved<HostView>>('PUT', `hosts/${host.id}`, inputOf(input)) : send<Saved<HostView>>('POST', 'hosts', inputOf(input)),
@@ -227,6 +246,33 @@ function Form({ host }: { host: Host | null }) {
   const freeProblems = Object.entries(problems).filter(([key]) => key === 'free' || key.startsWith('free.'))
   const secure = draft.https !== 'off'
   const close = (open?: number) => void navigate({ to: '/hosts', search: (open ? { open: String(open) } : {}) as never })
+
+  const takeReady = ({ name, hint, port, scheme = 'http', host: machine = '', set = {} }: ReadyTemplate) => {
+    setDraft((before) => ({
+      ...draftOf({ ...set, target: { scheme, host: machine || before.target.host, port: port ?? 0, verify: false } }),
+      domains: before.domains,
+      https: before.https,
+      forceHttps: before.forceHttps,
+      hsts: before.hsts,
+      accessId: before.accessId,
+      cloudflare: before.cloudflare,
+      log: before.log,
+    }))
+    setChosen({ name, hint })
+    setPicking(false)
+  }
+  const takeOwn = ({ name, data }: HostTemplate) => {
+    const known = lists.data?.some(({ id }) => id === data.accessId) ?? false
+    setDraft((before) => ({ ...draftOf({ ...data, accessId: known ? data.accessId : null }), domains: before.domains }))
+    setChosen({
+      name,
+      hint:
+        data.accessId !== null && !known
+          ? 'Die Zugriffsliste aus der Vorlage gibt es nicht mehr. Der Host wäre für alle offen.'
+          : undefined,
+    })
+    setPicking(false)
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -243,25 +289,52 @@ function Form({ host }: { host: Host | null }) {
 
   return (
     <form onSubmit={submit} noValidate>
+      {!host && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pb-6">
+          <Button icon={<LayoutTemplate size={14} />} onClick={() => setPicking(true)}>
+            {chosen ? 'Andere Vorlage' : 'Vorlage wählen'}
+          </Button>
+          <p className="max-w-prose min-w-0 flex-1 basis-72 text-sm text-soft">
+            {chosen ? (
+              <>
+                <span className="text-ink">{chosen.name} ist eingetragen.</span>{' '}
+                {chosen.hint ?? 'Prüf das Ziel, und trag deine Domain ein.'}
+              </>
+            ) : (
+              'Für Nextcloud, Home Assistant, Jellyfin und viele andere, oder eine eigene.'
+            )}
+          </p>
+          <TemplatePicker open={picking} onClose={() => setPicking(false)} onReady={takeReady} onOwn={takeOwn} />
+        </div>
+      )}
       <Columns>
         <div>
           <Section title="Adresse">
-            <Field
-              label="Domains"
-              error={domainProblems[0]?.[1]}
-              hint="Mehrere trennst du mit der Eingabetaste. *.example.com gilt für alle Unterdomains."
-            >
-              {(id) => (
-                <ListInput
-                  id={id}
-                  placeholder="app.example.com"
-                  values={draft.domains}
-                  onChange={(domains) => change({ domains })}
-                  invalid={domainProblems.length > 0}
-                  problems={domainProblems.map(([key]) => Number(key.split('.')[1]))}
-                />
-              )}
-            </Field>
+            <div className="grid gap-5">
+              <Field
+                label="Domains"
+                error={domainProblems[0]?.[1]}
+                hint="Mehrere trennst du mit der Eingabetaste. *.example.com gilt für alle Unterdomains."
+              >
+                {(id) => (
+                  <ListInput
+                    id={id}
+                    placeholder="app.example.com"
+                    values={draft.domains}
+                    onChange={(domains) => change({ domains })}
+                    invalid={domainProblems.length > 0}
+                    problems={domainProblems.map(([key]) => Number(key.split('.')[1]))}
+                  />
+                )}
+              </Field>
+              <Choice
+                label="Cloudflare davor"
+                value={draft.cloudflare}
+                options={CLOUDFLARE}
+                hint={CLOUDFLARE_HINTS[draft.cloudflare]}
+                onChange={(cloudflare) => change({ cloudflare })}
+              />
+            </div>
           </Section>
           <Section title="Wohin">
             <div className="grid gap-5">
@@ -395,6 +468,39 @@ function Form({ host }: { host: Host | null }) {
             </Section>
           )}
           {draft.kind === 'proxy' && (
+            <Section title="WebSockets">
+              <div className="grid gap-5">
+                <SwitchField
+                  label="WebSockets erlauben"
+                  hint="Für Apps, die live etwas anzeigen, zum Beispiel Chats. Aus bekommt, wer eine öffnen will, eine Absage. Normale Anfragen gehen weiter."
+                  checked={draft.sockets}
+                  onChange={(sockets) => change({ sockets })}
+                />
+                {draft.sockets && (
+                  <Field
+                    label="Stille Verbindungen trennen nach"
+                    error={problems.idle}
+                    hint="Zählt nur, wenn in der Zeit gar nichts ankommt. Nimm mehr, wenn eine App sonst die Verbindung verliert."
+                  >
+                    {() => (
+                      <Select
+                        label="Stille Verbindungen trennen nach"
+                        value={draft.idle}
+                        options={
+                          IDLE.some(({ value }) => value === draft.idle)
+                            ? IDLE
+                            : [...IDLE, { value: draft.idle, label: `${draft.idle} Minuten` }]
+                        }
+                        onChange={(idle) => change({ idle })}
+                        className="h-9 w-fit min-w-40"
+                      />
+                    )}
+                  </Field>
+                )}
+              </div>
+            </Section>
+          )}
+          {draft.kind === 'proxy' && (
             <Section title="Fehler und Wartung">
               <div className="grid gap-5">
                 <SwitchField
@@ -412,6 +518,22 @@ function Form({ host }: { host: Host | null }) {
               </div>
             </Section>
           )}
+          <Section title="Datenschutz">
+            <Field
+              label="Anfragen mitschreiben"
+              hint={draft.log === 'same' ? `Dort steht gerade „${LOG_TEXT[usual]}“. ${LOG_HINTS[usual]}` : LOG_HINTS[draft.log]}
+            >
+              {() => (
+                <Select
+                  label="Anfragen mitschreiben"
+                  value={draft.log}
+                  options={LOGS}
+                  onChange={(log) => change({ log })}
+                  className="h-9 w-fit min-w-56"
+                />
+              )}
+            </Field>
+          </Section>
         </div>
         <div>
           <Section title="HTTPS">

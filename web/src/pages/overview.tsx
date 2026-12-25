@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import type { Bucket, Note, Overview, Span } from '@shared/types.ts'
 import { ColumnChart, type Series } from '../charts/columns.tsx'
+import { LiveChart, useHalt } from '../charts/live.tsx'
 import { TONES } from '../charts/tones.ts'
 import { useAdmin, useApi } from '../lib/api.ts'
 import { clock, count, decimal, duration, plural, weekClock } from '../lib/format.ts'
@@ -22,6 +23,8 @@ export const ANSWERS: Series<'good' | 'refused' | 'failed'>[] = [
   { key: 'refused', label: 'Abgewiesen', color: TONES.wait },
   { key: 'failed', label: 'Gescheitert', color: TONES.fail },
 ]
+
+const RANGES: { value: Span | 'live'; label: string }[] = [{ value: 'live', label: 'Live' }, ...SPANS]
 
 export const spanOf = (value: string | undefined): Span => SPANS.find((span) => span.value === value)?.value ?? 'day'
 export const bucketTitle = (span: Span) => (row: Bucket) => (span === 'week' ? weekClock(row.at) : clock(row.at))
@@ -67,12 +70,18 @@ const BUSY: Column<Overview['busiest'][number]>[] = [
   },
 ]
 
+function Live() {
+  const { points } = useHalt()
+  return <LiveChart points={points} />
+}
+
 export function OverviewPage() {
   const [search, setFilters] = useFilters()
   const navigate = useNavigate()
   const admin = useAdmin()
   const span = spanOf(search.span)
   const overview = useApi<Overview>('overview', { span }, { every: 5000 })
+  const range = search.span === 'live' ? 'live' : span
   const add = () => void navigate({ to: '/hosts/$id', params: { id: 'neu' } })
   return (
     <Page title="Übersicht">
@@ -108,7 +117,11 @@ export function OverviewPage() {
                       value={data.time === null ? '–' : duration(data.time)}
                       note="Vom Ziel bis zu dir, im Schnitt"
                     />
-                    <Figure label="Verbindungen" value={count(data.connections)} note="Gerade offen" />
+                    <Figure
+                      label="Verbindungen"
+                      value={count(data.connections)}
+                      note={data.sockets > 0 ? `Gerade offen, davon ${plural(data.sockets, 'WebSocket', 'WebSockets')}` : 'Gerade offen'}
+                    />
                     <Figure
                       label="Gestört"
                       value={count(data.unreachable)}
@@ -124,9 +137,13 @@ export function OverviewPage() {
                 )}
                 <Section
                   title="Anfragen"
-                  actions={<Segments label="Zeitraum" value={span} options={SPANS} onChange={(next) => setFilters({ span: next })} />}
+                  actions={<Segments label="Zeitraum" value={range} options={RANGES} onChange={(next) => setFilters({ span: next })} />}
                 >
-                  <ColumnChart label="Anfragen" rows={data.buckets} title={bucketTitle(span)} series={ANSWERS} />
+                  {range === 'live' ? (
+                    <Live />
+                  ) : (
+                    <ColumnChart label="Anfragen" rows={data.buckets} title={bucketTitle(span)} series={ANSWERS} />
+                  )}
                 </Section>
                 {data.busiest.length > 0 && (
                   <Section title="Meistgenutzt" note="Letzte 24 Stunden">

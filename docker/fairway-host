@@ -413,6 +413,7 @@ help() {
   entry "fairway code" "Einrichtungscode für den ersten Zugang" "Setup code for the first account"
   entry "fairway users" "Alle Zugänge anzeigen" "List all accounts"
   entry "fairway password <$(pick E-Mail e-mail)>" "Ein vergessenes Passwort zurücksetzen" "Reset a forgotten password"
+  entry "fairway second <$(pick E-Mail e-mail)>" "Den zweiten Faktor ausschalten" "Switch off the second factor"
   entry "fairway unban [$(pick adresse address)]" "Gesperrte Adressen zeigen oder eine freigeben" "Show blocked addresses or release one"
   entry "fairway uninstall" "Fairway entfernen, die Daten bleiben" "Remove Fairway, the data stays"
 }
@@ -443,7 +444,7 @@ case "$command" in
   backup) backup "$@" ;;
   restore) restore "$@" ;;
   code) code ;;
-  users | password | unban | version) inside "$command" "$@" ;;
+  users | password | second | unban | version) inside "$command" "$@" ;;
   uninstall) uninstall ;;
   help | --help | -h) help ;;
   *) fail "Den Befehl $command gibt es nicht. Alle Befehle zeigt: sudo fairway help" "There is no command $command. All commands are listed by: sudo fairway help" ;;

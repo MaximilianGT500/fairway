@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { parseCsv, portions } from '../server/proxy/socket.ts'
 import { createSampler, serverState } from '../server/sampler.ts'
 import { openStore } from '../server/store.ts'
-import { parseRequests } from '../server/views.ts'
+import { parseRequests } from '../server/requests.ts'
 
 const HEAD = '# pxname,svname,scur,stot,bin,bout,status,check_status,last_chk,hrsp_1xx,hrsp_2xx,hrsp_3xx,hrsp_4xx,hrsp_5xx,hrsp_other,ttime'
 const row = (proxy: string, server: string, good: number, refused: number, failed: number, bytes = 0, state = 'UP,L4OK,') =>

@@ -28,6 +28,8 @@ export const router = createRouter({
     page('/fehlerseiten', () => import('./pages/errors.tsx'), 'ErrorsPage'),
     page('/leistung', () => import('./pages/performance.tsx'), 'PerformancePage'),
     page('/anfragen', () => import('./pages/requests.tsx'), 'RequestsPage'),
+    page('/server', () => import('./pages/server.tsx'), 'ServerPage'),
+    page('/konto', () => import('./pages/account.tsx'), 'AccountPage'),
     page('/protokoll', () => import('./pages/events.tsx'), 'EventsPage'),
     page('/einstellungen', () => import('./pages/settings.tsx'), 'SettingsPage'),
   ]),

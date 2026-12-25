@@ -79,6 +79,13 @@ export class Engine extends EventEmitter<{ change: [Live] }> {
     return ask(this.at('admin.sock'), command, timeout)
   }
 
+  async askOld(command: string): Promise<string[]> {
+    const master = this.at('master.sock')
+    const list = await ask(master, 'show proc')
+    const old = [...(/^# old workers\n([\s\S]*?)(?:^#|(?![\s\S]))/m.exec(list)?.[1] ?? '').matchAll(/^(\d+)\s+worker/gm)]
+    return Promise.all(old.map(([, id]) => ask(master, `@!${id} ${command}`).catch(() => '')))
+  }
+
   version(): string | null {
     return proxyVersion(this.program)
   }

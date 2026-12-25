@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { HostView, ShieldView } from '../shared/types.ts'
+import { createSecond, freshSecret } from '../server/login/second.ts'
 import { openStore } from '../server/store.ts'
 import { oldDatabase, oldProxy, tarOf } from './altbestand.ts'
 import { NEEDS_PROXY, openWorld, proxyHost, service } from './welt.ts'
@@ -66,6 +67,29 @@ test('Code, Zugänge und Passwort gehen ohne Browser', NEEDS_PROXY, async (t) =>
   assert.equal((await ask('GET', 'overview')).status, 401)
   assert.equal((await ask('POST', 'login', { email: 'emi@example.com', password: 'lang-genug-1' })).status, 401)
   assert.equal((await ask('POST', 'login', { email: 'emi@example.com', password })).status, 200)
+})
+
+test('Der zweite Faktor lässt sich auf dem Server ausschalten, das neue Passwort erinnert an ihn', NEEDS_PROXY, async (t) => {
+  const { run, ask, setUp, signOut, fairway } = await openShell(t)
+  await setUp()
+  assert.doesNotMatch((await run(['password', 'emi@example.com'])).out, /Passkeys|zweite Faktor/)
+  createSecond(fairway.store).turnOn(1, freshSecret(), 0)
+  fairway.store.run(
+    "insert into passkeys (id, user_id, name, key, counter, transports, created_at) values ('schluessel', 1, 'Laptop', '', 0, '[]', 0)",
+  )
+  const reset = await run(['password', 'emi@example.com'])
+  assert.match(reset.out, /Passkeys und verbundene Dienste gelten weiter/)
+  assert.match(reset.out, /Der zweite Faktor bleibt an.*fairway second emi@example\.com/)
+  assert.match((await run(['password', 'emi@example.com'], undefined, 'en')).out, /The second factor stays on/)
+
+  assert.match((await run(['second'])).problem, /Nenne die E-Mail/)
+  assert.match((await run(['second', 'lea@example.com'])).problem, /Nenne die E-Mail/)
+  assert.match((await run(['second', 'emi@example.com'])).out, /^Emi meldet sich wieder ohne Code an/)
+  assert.equal(fairway.store.one<{ second: string | null }>('select second from users where id = 1')?.second, null)
+  const password = /: (\S+)$/m.exec((await run(['password', 'emi@example.com'])).out)?.[1]
+  signOut()
+  assert.equal((await ask('POST', 'login', { email: 'emi@example.com', password })).status, 200)
+  assert.equal((await ask('GET', 'overview')).status, 200)
 })
 
 test('Der Schlüssel der Kommandozeile öffnet die Schnittstelle, ein falscher nicht', NEEDS_PROXY, async (t) => {

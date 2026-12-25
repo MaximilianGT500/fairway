@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { DEMO_LOGIN } from '../../shared/demo.ts'
 import { createFairway, type Options } from '../fairway.ts'
 import { createNames } from '../names.ts'
+import { demoSource } from './machine.ts'
 import { AGENT, fill, GUESTS, HOSTS, order, PATHS, SERVICES, wave } from './world.ts'
 
 const start = ({ port, delay, trouble }: (typeof SERVICES)[string]) =>
@@ -35,6 +36,7 @@ export async function openDemo({
     data,
     order,
     demo: true,
+    source: demoSource(),
     names: createNames((name) =>
       name in SERVICES ? Promise.resolve([{ address: '127.0.0.1', family: 4 }]) : Promise.reject(new Error(`${name} fehlt`)),
     ),

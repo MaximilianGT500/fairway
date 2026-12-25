@@ -358,7 +358,7 @@ const SAYINGS: [key: string, words: Words][] = [
   ],
 ]
 
-const WHY = `const why=$('[data-why]'),WHYS={attack:['Angriff','Attack'],fake:['Falsche Suchmaschine','Fake search engine'],ai:['Automatischer Zugriff','Automated access'],scraper:['Automatischer Zugriff','Automated access'],ban:['Adresse gesperrt','Address blocked']}[why.dataset.why];
+const WHY = `const why=$('[data-why]'),WHYS={attack:['Angriff','Attack'],fake:['Falsche Suchmaschine','Fake search engine'],ai:['Automatischer Zugriff','Automated access'],scraper:['Automatischer Zugriff','Automated access'],ban:['Adresse gesperrt','Address blocked'],direct:['Nur über Cloudflare','Only via Cloudflare']}[why.dataset.why];
 if(WHYS){why.hidden=false;why.querySelector('b').textContent=WHYS[root.lang==='en'?1:0]}`
 
 const plain = (text: string) => text.replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt(0)};`)

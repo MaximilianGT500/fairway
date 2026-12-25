@@ -1,13 +1,17 @@
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { ROLES, type FallbackKind, type Role, type Saved, type Settings, type User } from '@shared/types.ts'
+import { ROLES, type FallbackKind, type HostView, type LogRule, type Role, type Saved, type Settings, type User } from '@shared/types.ts'
 import { ApiError, send, useAdmin, useApi, useSend, useSession } from '../lib/api.ts'
 import { date, distance } from '../lib/format.ts'
 import { announce } from '../lib/live.ts'
-import { Button, CopyButton, Field, Input, ListInput, SecretInput, Segments, SwitchField } from '../ui/controls.tsx'
+import { Button, Choice, CopyButton, Field, Input, ListInput, SecretInput, Segments, SwitchField } from '../ui/controls.tsx'
 import { Columns, Loaded, Page, Raw, Section } from '../ui/layout.tsx'
+import { StatusMark } from '../ui/marks.tsx'
 import { complain, Confirm, Dialog, Drawer, notify } from '../ui/overlay.tsx'
 import { Table, type Column } from '../ui/table.tsx'
+import { Metrics, Providers } from './access-ways.tsx'
+import { LOG_HINTS, LOG_TEXT } from './log.ts'
 
 const FALLBACKS: { value: FallbackKind; label: string }[] = [
   { value: 'page', label: 'Hinweis zeigen' },
@@ -19,11 +23,46 @@ const FALLBACK_HINTS: Record<FallbackKind, string> = {
   close: 'Fairway trennt die Verbindung ohne Antwort. Scanner erfahren so am wenigsten.',
   redirect: 'Besucher landen auf einer Adresse deiner Wahl.',
 }
+const LOGS = (Object.keys(LOG_TEXT) as LogRule[]).map((value) => ({ value, label: LOG_TEXT[value] }))
 const ROLE_OPTIONS = (Object.keys(ROLES) as Role[]).map((value) => ({ value, label: ROLES[value] }))
+
+const LIMITS = [
+  { key: 'warnCpu', label: 'Prozessor' },
+  { key: 'warnMemory', label: 'Speicher' },
+  { key: 'warnDisk', label: 'Festplatte' },
+] as const
 
 const problemsOf = (error: Error | null) => (error instanceof ApiError ? error.fields : {})
 const complainAloud = (error: Error) => {
   if (Object.keys(problemsOf(error)).length === 0) complain(error)
+}
+
+const NAMED = 5
+
+function Exceptions({ usual }: { usual: LogRule }) {
+  const hosts = useApi<HostView[]>('hosts').data ?? []
+  const own = hosts.filter(({ log }) => log !== 'same' && log !== usual)
+  if (own.length === 0) return null
+  return (
+    <div className="mt-4 grid gap-1.5 text-sm">
+      <span className="font-medium">Hier gilt etwas anderes</span>
+      <ul className="grid gap-1">
+        {own.slice(0, NAMED).map(({ id, domains, log }) => (
+          <li key={id} className="text-soft">
+            <Link
+              to="/hosts/$id"
+              params={{ id: String(id) }}
+              className="break-all text-ink underline decoration-edge underline-offset-4 hover:decoration-ink"
+            >
+              {domains[0]}
+            </Link>{' '}
+            {log !== 'same' && LOG_TEXT[log].toLowerCase()}
+          </li>
+        ))}
+        {own.length > NAMED && <li className="text-faint">und {own.length - NAMED} weitere</li>}
+      </ul>
+    </div>
+  )
 }
 
 function SettingsForm({ settings }: { settings: Settings }) {
@@ -113,19 +152,23 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 checked={draft.compress}
                 onChange={(compress) => change({ compress })}
               />
-              <SwitchField
-                label="Anfragen mitschreiben"
-                hint="Hält die jüngsten Anfragen mit IP-Adresse im Arbeitsspeicher, für die Seite Anfragen. Auf die Festplatte kommt nichts."
-                checked={draft.watchRequests}
-                onChange={(watchRequests) => change({ watchRequests })}
-              />
             </div>
+          </Section>
+          <Section title="Datenschutz">
+            <Choice
+              label="Anfragen mitschreiben"
+              value={draft.log}
+              options={LOGS}
+              hint={`${LOG_HINTS[draft.log]} Für einzelne Hosts stellst du es dort anders ein, auf die Festplatte kommt nie etwas.`}
+              onChange={(log) => change({ log })}
+            />
+            <Exceptions usual={draft.log} />
           </Section>
           <Section title="Vorgeschaltete Proxys">
             <Field
               label="Vertrauen"
               error={trusted[0]?.[1]}
-              hint="Steht noch etwas vor Fairway, zum Beispiel Cloudflare, trag hier dessen Netze ein. Nur von dort übernimmt Fairway die echte IP-Adresse."
+              hint="Steht noch ein eigener Proxy oder ein Tunnel vor Fairway, trag hier sein Netz ein. Nur von dort übernimmt Fairway die echte IP-Adresse. Für Cloudflare gibt es einen eigenen Schalter bei jedem Host."
             >
               {(id) => (
                 <ListInput
@@ -138,6 +181,32 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 />
               )}
             </Field>
+          </Section>
+          <Section title="Warnungen">
+            <div className="grid gap-5">
+              <p className="max-w-prose text-soft">
+                Ab diesen Werten steht der Server in der Übersicht unter „Braucht dich“. Mit 0 bleibt die Warnung aus.
+              </p>
+              <div className="grid grid-cols-3 gap-3">
+                {LIMITS.map(({ key, label }) => (
+                  <Field key={key} label={label} error={problems[key]}>
+                    {(id) => (
+                      <span className="flex items-center gap-2 text-sm text-soft">
+                        <Input
+                          id={id}
+                          inputMode="numeric"
+                          className="num w-16"
+                          value={String(draft[key])}
+                          aria-invalid={Boolean(problems[key])}
+                          onChange={(event) => change({ [key]: Number(event.target.value.replace(/\D/g, '').slice(0, 3)) })}
+                        />
+                        %
+                      </span>
+                    )}
+                  </Field>
+                ))}
+              </div>
+            </div>
           </Section>
         </Columns>
         {admin && (
@@ -225,7 +294,7 @@ function UserForm({ user, onDone }: { user: User | null; onDone: () => void }) {
   )
 }
 
-function PasswordForm({ onDone }: { onDone: () => void }) {
+export function PasswordForm({ onDone }: { onDone: () => void }) {
   const [draft, setDraft] = useState({ current: '', next: '' })
   const save = useSend((input: typeof draft) => send('PUT', 'password', input), [])
   const problems = problemsOf(save.error)
@@ -271,10 +340,17 @@ function Users() {
   const admin = useAdmin()
   const users = useApi<User[]>('users')
   const remove = useSend((id: number) => send('DELETE', `users/${id}`), ['users'])
+  const reset = useSend((id: number) => send('DELETE', `users/${id}/second`), ['users'])
   const columns: Column<User>[] = [
     { key: 'name', title: 'Name', render: (row) => <span className="font-medium break-words">{row.name}</span> },
     { key: 'email', title: 'E-Mail', render: (row) => row.email, cell: 'text-soft break-all', className: '@max-[40rem]:hidden' },
     { key: 'role', title: 'Darf', render: (row) => ROLES[row.role] },
+    {
+      key: 'second',
+      title: 'Zweiter Faktor',
+      render: (row) => <StatusMark tone={row.second ? 'ok' : 'off'} title={row.second ? 'An' : 'Aus'} />,
+      className: '@max-[58rem]:hidden',
+    },
     {
       key: 'seen',
       title: 'Zuletzt da',
@@ -293,6 +369,20 @@ function Users() {
             <Button look="quiet" onClick={() => setForm({ user: row })}>
               Ändern
             </Button>
+            {row.second && row.id !== session?.user?.id && (
+              <Confirm
+                trigger={<Button look="quiet">Zweiten Faktor zurücksetzen</Button>}
+                title={`Zweiten Faktor von ${row.name} zurücksetzen?`}
+                text="Danach reicht das Passwort zum Anmelden. Mach das nur, wenn die Person ihr Handy und ihre Ersatzcodes verloren hat."
+                action="Zurücksetzen"
+                onConfirm={() =>
+                  reset.mutateAsync(row.id).then(
+                    () => notify('Zweiter Faktor zurückgesetzt', row.name),
+                    (error: Error) => complain(error),
+                  )
+                }
+              />
+            )}
             {row.id !== session?.user?.id && (
               <Confirm
                 trigger={
@@ -345,28 +435,22 @@ export function SettingsPage() {
   const settings = useApi<Settings>('settings')
   const session = useSession().data
   const admin = useAdmin()
-  const [password, setPassword] = useState(false)
   const [config, setConfig] = useState(false)
+  const navigate = useNavigate()
   const text = useApi<{ text: string }>('config', {}, { enabled: config })
   return (
     <Page title="Einstellungen">
       <Loaded query={settings}>{(data) => <SettingsForm settings={data} />}</Loaded>
       <Users />
+      {admin && <Providers />}
+      {admin && <Metrics />}
       <Section title="Mehr">
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setPassword(true)}>Passwort ändern</Button>
+          <Button onClick={() => void navigate({ to: '/konto' })}>Dein Konto</Button>
           {admin && <Button onClick={() => setConfig(true)}>HAProxy-Konfiguration ansehen</Button>}
         </div>
         {session && <p className="mt-6 text-xs text-faint">Fairway {session.version}</p>}
       </Section>
-      <Dialog open={password} onClose={() => setPassword(false)} title="Passwort ändern">
-        <PasswordForm
-          onDone={() => {
-            setPassword(false)
-            notify('Passwort geändert')
-          }}
-        />
-      </Dialog>
       <Drawer open={config} onClose={() => setConfig(false)} title="HAProxy-Konfiguration">
         <Loaded query={text}>
           {(data) => (

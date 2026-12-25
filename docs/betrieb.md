@@ -14,24 +14,25 @@
 
 Das [Installationsskript](installation.md#mit-dem-installationsskript) richtet ihn ein. Alle Befehle brauchen `sudo`.
 
-| Befehl                      | Was er tut                                                     |
-| --------------------------- | -------------------------------------------------------------- |
-| `fairway status`            | Zustand, Version und Adresse zeigen, auch ob ein Update da ist |
-| `fairway logs`              | Protokoll mitlesen, beenden mit Strg+C                         |
-| `fairway start`             | Fairway starten                                                |
-| `fairway stop`              | Fairway anhalten                                               |
-| `fairway restart`           | Fairway neu starten                                            |
-| `fairway env`               | Die [`.env`](env.md) öffnen, prüfen und übernehmen             |
-| `fairway update`            | Daten sichern und auf die neueste Version aktualisieren        |
-| `fairway import [ordner]`   | Einen [NginxProxyManager übernehmen](umzug.md)                 |
-| `fairway domain <name>`     | Die Oberfläche unter einer Domain erreichbar machen            |
-| `fairway backup [ordner]`   | Daten sichern, Fairway läuft dabei weiter                      |
-| `fairway restore <datei>`   | Eine Sicherung einspielen                                      |
-| `fairway code`              | Den Einrichtungscode für den ersten Zugang zeigen              |
-| `fairway users`             | Alle Zugänge zeigen                                            |
-| `fairway password <E-Mail>` | Ein vergessenes Passwort zurücksetzen                          |
-| `fairway unban [adresse]`   | Gesperrte Adressen zeigen oder eine freigeben                  |
-| `fairway uninstall`         | Fairway entfernen, die Daten bleiben                           |
+| Befehl                      | Was er tut                                                                  |
+| --------------------------- | --------------------------------------------------------------------------- |
+| `fairway status`            | Zustand, Version und Adresse zeigen, auch ob ein Update da ist              |
+| `fairway logs`              | Protokoll mitlesen, beenden mit Strg+C                                      |
+| `fairway start`             | Fairway starten                                                             |
+| `fairway stop`              | Fairway anhalten                                                            |
+| `fairway restart`           | Fairway neu starten                                                         |
+| `fairway env`               | Die [`.env`](env.md) öffnen, prüfen und übernehmen                          |
+| `fairway update`            | Daten sichern und auf die neueste Version aktualisieren                     |
+| `fairway import [ordner]`   | Einen [NginxProxyManager übernehmen](umzug.md)                              |
+| `fairway domain <name>`     | Die Oberfläche unter einer Domain erreichbar machen                         |
+| `fairway backup [ordner]`   | Daten sichern, Fairway läuft dabei weiter                                   |
+| `fairway restore <datei>`   | Eine Sicherung einspielen                                                   |
+| `fairway code`              | Den Einrichtungscode für den ersten Zugang zeigen                           |
+| `fairway users`             | Alle Zugänge zeigen                                                         |
+| `fairway password <E-Mail>` | Ein vergessenes Passwort zurücksetzen                                       |
+| `fairway second <E-Mail>`   | Den [zweiten Faktor](anmeldung.md#zweiter-faktor) eines Zugangs ausschalten |
+| `fairway unban [adresse]`   | Gesperrte Adressen zeigen oder eine freigeben                               |
+| `fairway uninstall`         | Fairway entfernen, die Daten bleiben                                        |
 
 Ohne das Skript gibt es im Container dieselben Befehle für Zugänge, Sicherung und Sperren, zum Beispiel `docker compose exec fairway fairway users`.
 
@@ -90,6 +91,8 @@ sudo fairway password emi@example.com
 
 Der Befehl setzt ein neues Passwort, zeigt es an und meldet alle Geräte dieses Zugangs ab. Welche Zugänge es gibt, zeigt `sudo fairway users`.
 
+Ist das Handy mit dem zweiten Faktor weg und kein Ersatzcode mehr da, hilft `sudo fairway second emi@example.com`.
+
 ## Selbst ausgesperrt
 
 Hat der [Schutz](schutz.md#sperren) dich erwischt, gibst du deine Adresse auf dem Server wieder frei:
@@ -106,17 +109,19 @@ Alles liegt im Ordner `data` neben der `compose.yaml`, mit dem Installationsskri
 
 Kopier `fairway.db` nicht, während Fairway läuft, sonst fehlt womöglich das Neueste. Nimm dafür [`fairway backup`](#sichern-und-wiederherstellen).
 
-| Was                                        | Wie lange                            |
-| ------------------------------------------ | ------------------------------------ |
-| Hosts, Zugänge, Einstellungen, Zertifikate | Bis du sie löschst                   |
-| Zahlen je Host in 5-Minuten-Schritten      | 2 Tage                               |
-| Zahlen je Host und Stunde                  | 35 Tage                              |
-| Protokoll der Änderungen                   | Die letzten 5.000 Einträge           |
-| Gesperrte Adressen                         | Bis die Sperre endet                 |
-| Geprüfte Adressen von Suchmaschinen        | 7 Tage                               |
-| Einzelne Anfragen                          | Nur im Arbeitsspeicher, die jüngsten |
+| Was                                        | Wie lange                                    |
+| ------------------------------------------ | -------------------------------------------- |
+| Hosts, Zugänge, Einstellungen, Zertifikate | Bis du sie löschst                           |
+| Zahlen je Host in 5-Minuten-Schritten      | 2 Tage                                       |
+| Zahlen je Host und Stunde                  | 35 Tage                                      |
+| Werte des Servers                          | 3 Stunden je Minute, 8 Tage je Viertelstunde |
+| Anmeldungen mit Browser und IP-Adresse     | 30 Tage oder bis zum Abmelden                |
+| Protokoll der Änderungen                   | Die letzten 5.000 Einträge                   |
+| Gesperrte Adressen                         | Bis die Sperre endet                         |
+| Geprüfte Adressen von Suchmaschinen        | 7 Tage                                       |
+| Einzelne Anfragen                          | Nur im Arbeitsspeicher, die jüngsten         |
 
-Willst du die einzelnen Anfragen gar nicht sehen, schalte sie unter **Einstellungen** ab.
+Einzelne Anfragen hält Fairway auf Wunsch zensiert oder gar nicht fest, siehe [Datenschutzmodus](ueberwachung.md#datenschutzmodus).
 
 ## Protokoll
 

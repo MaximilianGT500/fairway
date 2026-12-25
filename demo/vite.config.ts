@@ -25,12 +25,14 @@ const MODULES: Record<string, string> = {
   'node:fs': shim('system.ts'),
   'node:fs/promises': shim('system.ts'),
   'node:net': shim('net.ts'),
+  'node:os': shim('system.ts'),
   'node:path': shim('path.ts'),
   'node:sqlite': shim('sqlite.ts'),
   'node:timers/promises': shim('system.ts'),
   'node:url': shim('net.ts'),
   '@hono/node-server/serve-static': shim('system.ts'),
   'hono/cookie': shim('cookie.ts'),
+  '@simplewebauthn/server': shim('passkeys.ts'),
 }
 
 export default defineConfig({

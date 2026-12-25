@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import { availableParallelism, cpus, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
+import { CLOUDFLARE } from '../server/cloud.ts'
 import { selfSigned } from '../server/der.ts'
 import { busyTime, readWrk, RESOLVE_LOCALLY } from '../server/measure.ts'
 import { Engine, hotMemory, proxyVersion, recentEnough } from '../server/proxy/engine.ts'
@@ -136,6 +137,7 @@ function fairway(name: string, hosts: Host[]): Candidate {
         challenges: new Map(),
         settings: DEFAULT_SETTINGS,
         bans: [],
+        clouds: CLOUDFLARE,
         crawlers: new Map(),
         passKey: PASS_KEY,
         loginKey: Buffer.alloc(32, 7).toString('base64'),

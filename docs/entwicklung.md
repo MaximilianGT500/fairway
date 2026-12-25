@@ -47,6 +47,7 @@ server/     Node-Server: Schnittstelle, Datenbank, Zertifikate
   proxy/      Einstellungen für HAProxy, Regeln für den Schutz, Fehlerseiten
   shield/     Listen der Bots, Sperren, echte und falsche Suchmaschinen
   import/     Umzug vom NginxProxyManager
+  login/      Passkeys, zweiter Faktor und Anmelden über andere Dienste
 shared/     Typen für Server und Oberfläche
 web/        Oberfläche mit React und Tailwind CSS
 demo/       Demo, die ganz im Browser läuft

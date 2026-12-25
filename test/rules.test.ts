@@ -85,7 +85,7 @@ test('die Umleitung für unbekannte Domains braucht eine Adresse', () => {
     staging: false,
     http3: false,
     compress: true,
-    watchRequests: true,
+    log: 'full',
     trusted: [],
   }
   assert.equal(problems(settingsInput.safeParse(settings))[0], 'fallbackUrl: Trag eine Adresse wie https://www.example.com ein')

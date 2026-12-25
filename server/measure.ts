@@ -56,6 +56,7 @@ export function createMeasures({ store, folder, httpPort, httpsPort, worker, wri
   let running = false
 
   return {
+    running: () => running,
     list: () => store.all<Measure>('select * from measures order by at desc limit 50'),
     async run(kind: MeasureKind): Promise<Measure> {
       if (running) throw new MeasureError('Es läuft schon eine Messung')

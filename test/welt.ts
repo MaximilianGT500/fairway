@@ -7,6 +7,7 @@ import type { TestContext } from 'node:test'
 import type { CertificateWorld } from '../server/certificates.ts'
 import { createFairway } from '../server/fairway.ts'
 import { proxyVersion, recentEnough } from '../server/proxy/engine.ts'
+import type { Endpoints } from '../server/login/providers.ts'
 import { createNames } from '../server/names.ts'
 import type { Lookups } from '../server/shield/watch.ts'
 import { OPEN, type HostInput } from '../shared/types.ts'
@@ -62,9 +63,12 @@ export async function openWorld(
     known?: Record<string, string>
     contained?: boolean
     lookups?: Lookups
+    endpoints?: Endpoints
+    clouds?: string[]
+    fetchClouds?: typeof fetch
   } = {},
 ) {
-  const { start = true, order, known = {}, contained = false, lookups } = options
+  const { start = true, order, known = {}, contained = false, lookups, endpoints, clouds, fetchClouds } = options
   const data = mkdtempSync(join(tmpdir(), 'fw-'))
   const [httpPort, httpsPort, port] = await Promise.all([freePort(), freePort(), freePort()])
   const fairway = await createFairway({
@@ -82,24 +86,34 @@ export async function openWorld(
     ),
     ...(order ? { order } : {}),
     ...(lookups ? { lookups } : {}),
+    ...(endpoints ? { endpoints } : {}),
+    fetchClouds: fetchClouds ?? (() => Promise.reject(new Error('Kein Netz im Test'))),
   })
+  if (clouds) fairway.store.keep('clouds', JSON.stringify({ at: Date.now(), networks: clouds }))
   t.after(async () => {
     await fairway.stop()
     rmSync(data, { recursive: true, force: true })
   })
   if (start) await fairway.start()
 
-  let cookie = ''
+  const jar = new Map<string, string>()
   const ask = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
     const response = await fairway.app.request(`/api/${path}`, {
       method,
-      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers },
+      headers: {
+        'content-type': 'application/json',
+        ...(jar.size > 0 ? { cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') } : {}),
+        ...headers,
+      },
       ...(body === undefined
         ? {}
         : { body: typeof body === 'string' ? body : Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) }),
     })
-    const fresh = /fairway=([^;]*)/.exec(response.headers.get('set-cookie') ?? '')
-    if (fresh) cookie = `fairway=${fresh[1]}`
+    for (const line of response.headers.getSetCookie()) {
+      const [, name = '', value = ''] = /^([^=]+)=([^;]*)/.exec(line) ?? []
+      if (/max-age=0/i.test(line)) jar.delete(name)
+      else jar.set(name, value)
+    }
     return { status: response.status, body: (await response.json()) as never }
   }
   const setUp = () =>
@@ -117,5 +131,5 @@ export async function openWorld(
       outgoing.on('error', reject)
       outgoing.end()
     })
-  return { fairway, ask, setUp, visit, httpPort, httpsPort, port, data, signOut: () => (cookie = '') }
+  return { fairway, ask, setUp, visit, httpPort, httpsPort, port, data, signOut: () => jar.clear() }
 }

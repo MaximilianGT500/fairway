@@ -1,4 +1,4 @@
-import type { Host, Settings } from '../../shared/types.ts'
+import { OPEN, type Host, type Settings } from '../../shared/types.ts'
 import { CHECK_PATH, PASS_COOKIE, PASS_SECONDS } from './pages.ts'
 
 export const SHIELD_FLAG = {
@@ -13,25 +13,30 @@ export const SHIELD_FLAG = {
   pause: 'm',
   ownErrors: 'e',
   harden: 'f',
+  noSockets: 'j',
+  idle: 'd',
 } as const
 
 export const LIMIT_SECONDS = 10
 export const STRIKE_MINUTES = 10
 const PASS_MINUTES = 30
 export const STRIKES = { attack: 1, scan: 2, password: 3, fake: 4 } as const
-const PRIVATE = '10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 ::1 fc00::/7 fe80::/10'
+export const PRIVATE = '10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 ::1 fc00::/7 fe80::/10'
 const TRAPS = String.raw`^/+(?:wp-login\.php|xmlrpc\.php|wp-admin|wp-content/plugins|phpmyadmin|pma/|vendor/phpunit|cgi-bin/|actuator|server-status|solr/|owa/|autodiscover|boaform|hnap1|manager/html|\.well-known/security\.php|config\.(?:json|php|ya?ml)|backup\.(?:sql|zip|tar)|dump\.sql|admin\.php|shell\.php|adminer)`
 
 export interface ShieldPlaces {
-  map: (name: 'bots' | 'bans' | 'friends' | 'crawlers' | 'limits' | 'free') => string
+  map: (name: 'bots' | 'bans' | 'friends' | 'crawlers' | 'clouds' | 'limits' | 'free' | 'idles') => string
   page: (name: string) => string
   key: string
+  shared: boolean
 }
 
 const has = (flag: keyof typeof SHIELD_FLAG) => `{ var(txn.flags) -m sub ${SHIELD_FLAG[flag]} }`
 const why = (...reasons: string[]) => `{ var(txn.why) -m str ${reasons.join(' ')} }`
 const UNDECIDED = '!{ var(txn.why) -m found }'
 const FRIEND = '{ var(txn.friend) -m bool }'
+export const isFriend = (map: ShieldPlaces['map']) => `{ src,map_ip(${map('friends')}) -m found }`
+const isCloud = (map: ShieldPlaces['map']) => `{ src,map_ip(${map('clouds')}) -m found }`
 const ADDRESS = 'src,ipmask(32,64)'
 const CULPRIT = 'var(txn.id),ltrim(g),mul(10)'
 const PROOF = `${ADDRESS},concat(/,txn.stamp,/),concat(,txn.agent)`
@@ -39,6 +44,7 @@ const KNOWN_PASS = `${ADDRESS},concat(/,txn.pass,/),concat(,txn.face)`
 const ENDPOINT = `{ path ${CHECK_PATH} }`
 const DOUBTED = '{ var(txn.doubt) -m bool }'
 export const TRUSTED = `${UNDECIDED} !${DOUBTED}`
+const SOCKET = '{ req.hdr(upgrade) -i -m str websocket }'
 const HTML = '"text/html; charset=utf-8"'
 
 export function shieldFlags(host: Host, alarm: boolean): string {
@@ -59,6 +65,8 @@ export function shieldFlags(host: Host, alarm: boolean): string {
     host.pause && SHIELD_FLAG.pause,
     host.ownErrors && SHIELD_FLAG.ownErrors,
     host.harden && SHIELD_FLAG.harden,
+    !host.sockets && SHIELD_FLAG.noSockets,
+    host.sockets && host.idle !== OPEN.idle && SHIELD_FLAG.idle,
   ]
     .filter(Boolean)
     .join('')
@@ -69,6 +77,8 @@ export interface Uses {
   pause: boolean
   ownErrors: boolean
   harden: boolean
+  noSockets: boolean
+  idle: boolean
 }
 
 export function usesOf(hosts: Host[], alarm: boolean): Uses {
@@ -78,6 +88,8 @@ export function usesOf(hosts: Host[], alarm: boolean): Uses {
     pause: active.some(({ pause }) => pause),
     ownErrors: active.some(({ ownErrors }) => ownErrors),
     harden: active.some(({ harden }) => harden),
+    noSockets: active.some(({ sockets }) => !sockets),
+    idle: active.some(({ sockets, idle }) => sockets && idle !== OPEN.idle),
   }
 }
 
@@ -89,6 +101,7 @@ export const tables = (): [title: string, lines: string[]][] => [
   ],
   ['backend tallies from web', ['stick-table type string len 32 size 10k expire 1d store gpc0']],
   ['backend crawlers from web', ['stick-table type string len 64 size 10k expire 10m store gpc0']],
+  ['backend sockets from web', ['stick-table type string len 24 size 10k expire 1d store conn_cur']],
   ['backend passes from web', [`stick-table type string len 96 size 100k expire ${PASS_MINUTES}m store gpc0`]],
 ]
 
@@ -97,20 +110,22 @@ const banned = (map: ShieldPlaces['map'], after: number) => [
   ...(after > 0 ? [`{ ${ADDRESS},table_gpc0(offenders) ge ${after} }`] : []),
 ]
 
-export const closedDoors = ({ map }: ShieldPlaces, { banAfter }: Settings) =>
-  banned(map, banAfter).map((condition) => `tcp-request connection reject if ${condition} !{ src,map_ip(${map('friends')}) -m found }`)
+export const closedDoors = ({ map }: ShieldPlaces, { banAfter }: Settings, clouding: boolean) =>
+  banned(map, banAfter).map(
+    (condition) => `tcp-request connection reject if ${condition} !${isFriend(map)}${clouding ? ` !${isCloud(map)}` : ''}`,
+  )
 
-export const closedDoorsBehind = ({ map }: ShieldPlaces, { banAfter }: Settings) => [
-  ...banned(map, banAfter).map(
-    (condition) => `http-request set-var(txn.why) str(ban) if ${condition} !{ src,map_ip(${map('friends')}) -m found }`,
-  ),
-  ...settle(['ban'], 0),
+export const closedDoorsBehind = (places: ShieldPlaces, { banAfter }: Settings) => [
+  ...banned(places.map, banAfter).map((condition) => `http-request set-var(txn.why) str(ban) if ${condition} !${isFriend(places.map)}`),
+  ...settle(places, ['ban'], 0),
   `http-request deny status 403 default-errorfiles if ${why('ban')}`,
 ]
 
-function settle(reasons: string[], banAfter: number): string[] {
+const punishable = (map: ShieldPlaces['map']) => `!{ src ${PRIVATE} } !${isCloud(map)}`
+
+export function settle({ map, shared }: ShieldPlaces, reasons: string[], banAfter: number): string[] {
   const punished = reasons.filter((reason) => reason in STRIKES) as (keyof typeof STRIKES)[]
-  const guilty = `${why(...punished)} !{ src ${PRIVATE} }`
+  const guilty = `${why(...punished)} ${punishable(map)}`
   return [
     `http-request track-sc2 var(txn.why),concat(/,txn.id) table tallies if ${why(...reasons)}`,
     `http-request sc-inc-gpc0(2) if ${why(...reasons)}`,
@@ -122,7 +137,7 @@ function settle(reasons: string[], banAfter: number): string[] {
               `http-request sc-set-gpt0(0) ${CULPRIT},add(${STRIKES[reason]}) if ${guilty}${punished.length > 1 ? ` ${why(reason)}` : ''}`,
           ),
           `http-request sc-inc-gpc0(0) if ${guilty}`,
-          `http-request reject if ${guilty} { sc0_get_gpc0 ge ${banAfter} }`,
+          ...(shared ? [] : [`http-request reject if ${guilty} { sc0_get_gpc0 ge ${banAfter} }`]),
         ]
       : []),
   ]
@@ -136,7 +151,7 @@ export function judgeVisitors(places: ShieldPlaces, uses: Uses, attacks: string[
     `http-request set-var(txn.why) str(${reason}) if ${UNDECIDED} !${FRIEND} ${condition}`
   const search = '{ var(txn.bot) -m beg search. }'
   return [
-    `http-request set-var(txn.friend) bool(true) if { src,map_ip(${map('friends')}) -m found }`,
+    `http-request set-var(txn.friend) bool(true) if ${isFriend(map)}`,
     ...(uses.pause
       ? [
           `http-request return status 503 content-type ${HTML} lf-file ${page('pause')} hdr cache-control no-store hdr retry-after 300 if ${has('pause')} !${FRIEND}`,
@@ -161,18 +176,18 @@ export function judgeVisitors(places: ShieldPlaces, uses: Uses, attacks: string[
   ]
 }
 
-export function refuseVisitors(uses: Uses, { banAfter }: Settings): string[] {
+export function refuseVisitors(places: ShieldPlaces, uses: Uses, { banAfter }: Settings): string[] {
   const reasons = reasonsOf(uses)
   return [
-    ...settle(reasons, banAfter),
+    ...settle(places, reasons, banAfter),
     ...(uses.shield ? [`http-request deny status 429 default-errorfiles if ${why('limit')}`] : []),
     `http-request deny status 403 default-errorfiles if ${why(...reasons.filter((reason) => reason !== 'limit'))}`,
   ]
 }
 
-export const wrongPassword = (condition: string, banAfter: number) => [
+export const wrongPassword = (places: ShieldPlaces, condition: string, banAfter: number) => [
   `http-request set-var(txn.why) str(password) if ${condition} { req.hdr(authorization) -m found }`,
-  ...settle(['password'], banAfter),
+  ...settle(places, ['password'], banAfter),
 ]
 
 export function doubtVisitors({ map }: ShieldPlaces, secure: string, banAfter: number): string[] {
@@ -200,7 +215,8 @@ export function doubtVisitors({ map }: ShieldPlaces, secure: string, banAfter: n
   ]
 }
 
-export function testVisitors({ page, key }: ShieldPlaces, secure: string): string[] {
+export function testVisitors(places: ShieldPlaces, secure: string): string[] {
+  const { page, key } = places
   const passed = '{ var(txn.passed) -m bool }'
   const mark = (more: string) =>
     `http-request return status 204 hdr set-cookie "${PASS_COOKIE}=%[var(txn.pass)]; path=/; max-age=${PASS_SECONDS}; httponly; samesite=lax${more}" hdr cache-control no-store`
@@ -213,7 +229,7 @@ export function testVisitors({ page, key }: ShieldPlaces, secure: string): strin
     `http-request track-sc3 ${KNOWN_PASS} table passes if ${passed}`,
     `http-request set-var(txn.why) str(passed) if ${ENDPOINT} ${passed}`,
     `http-request set-var(txn.why) str(check) if !${passed} !${ENDPOINT}`,
-    ...settle(['passed', 'check'], 0),
+    ...settle(places, ['passed', 'check'], 0),
     `${mark('; secure')} if ${why('passed')} ${secure}`,
     `${mark('')} if ${why('passed')}`,
     `http-request return status 403 hdr cache-control no-store if ${ENDPOINT}`,
@@ -224,8 +240,9 @@ export function testVisitors({ page, key }: ShieldPlaces, secure: string): strin
   ]
 }
 
-export function watchAnswers({ page }: ShieldPlaces, uses: Uses, { banAfter }: Settings): string[] {
+export function watchAnswers({ map, page }: ShieldPlaces, uses: Uses, { banAfter }: Settings): string[] {
   const robots = '{ var(txn.robots) -m str'
+  const guilty = `${why('scan')} ${punishable(map)}`
   return [
     ...(uses.harden
       ? [
@@ -241,9 +258,9 @@ export function watchAnswers({ page }: ShieldPlaces, uses: Uses, { banAfter }: S
           `http-response set-var(txn.why) str(scan) if { status 404 } { var(txn.trap) -m bool } !${FRIEND}`,
           `http-response track-sc2 var(txn.why),concat(/,txn.id) table tallies if ${why('scan')}`,
           `http-response sc-inc-gpc0(2) if ${why('scan')}`,
-          `http-response track-sc0 ${ADDRESS} table offenders if ${why('scan')} !{ src ${PRIVATE} }`,
-          `http-response sc-set-gpt0(0) ${CULPRIT},add(${STRIKES.scan}) if ${why('scan')} !{ src ${PRIVATE} }`,
-          `http-response sc-inc-gpc0(0) if ${why('scan')} !{ src ${PRIVATE} }`,
+          `http-response track-sc0 ${ADDRESS} table offenders if ${guilty}`,
+          `http-response sc-set-gpt0(0) ${CULPRIT},add(${STRIKES.scan}) if ${guilty}`,
+          `http-response sc-inc-gpc0(0) if ${guilty}`,
         ]
       : []),
     ...(uses.shield
@@ -259,6 +276,13 @@ export function watchAnswers({ page }: ShieldPlaces, uses: Uses, { banAfter }: S
       : []),
   ]
 }
+
+export const watchSockets = ({ map }: ShieldPlaces, uses: Uses): string[] => [
+  ...(uses.noSockets ? [`http-request deny status 403 default-errorfiles if ${has('noSockets')} ${SOCKET}`] : []),
+  ...(uses.idle ? [`http-request set-timeout tunnel var(txn.id),map_str_int(${map('idles')}) if ${has('idle')}`] : []),
+]
+
+export const countSockets = `http-request track-sc4 var(txn.site),field(1,.) table sockets if ${SOCKET}`
 
 export const prepareAnswers = (uses: Uses, banAfter: number): string[] => [
   ...(banAfter > 0

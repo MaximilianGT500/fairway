@@ -49,16 +49,19 @@ function NavList({ onPick }: { onPick?: () => void }) {
   )
 }
 
-function Person() {
+function Person({ onPick }: { onPick?: () => void }) {
   const session = useSession().data
   const leave = useSend(() => send('POST', 'logout'), ['session'])
   if (!session?.user) return null
   return (
     <div className="mt-auto flex items-center gap-2 border-t border-line pt-4">
-      <div className="mr-auto min-w-0">
-        <div className="truncate text-sm">{session.user.name}</div>
+      <Link to="/konto" onClick={onPick} className="-mx-2.5 mr-auto min-w-0 flex-1 rounded-md px-2.5 py-1.5 hover:bg-raise">
+        <div className="truncate text-sm">
+          <span className="sr-only">Konto von </span>
+          {session.user.name}
+        </div>
         <div className="truncate text-xs text-faint">{session.demo ? 'Nur Beispieldaten' : session.user.email}</div>
-      </div>
+      </Link>
       <Tip text="Abmelden">
         <Button
           look="quiet"
@@ -107,7 +110,7 @@ export function Shell() {
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5">
               <NavList onPick={() => setMenu(false)} />
-              <Person />
+              <Person onPick={() => setMenu(false)} />
             </div>
           </Dialog.Popup>
         </Dialog.Portal>

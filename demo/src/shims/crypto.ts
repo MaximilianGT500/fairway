@@ -181,3 +181,5 @@ export class X509Certificate {
     return true
   }
 }
+
+export const randomInt = (below: number) => Math.floor(Math.random() * below)

@@ -14,7 +14,8 @@ Fairway runs as a single container on your server. It then takes visitors on por
 - [Streams](#streams)
 - [HTTP/3](#http3)
 - [IPv6](#ipv6)
-- [Behind Cloudflare or another proxy](#behind-cloudflare-or-another-proxy)
+- [Behind Cloudflare](#behind-cloudflare)
+- [Behind another proxy](#behind-another-proxy)
 - [If something does not work](#if-something-does-not-work)
 
 The interface is in German. The names of buttons and pages in this guide are therefore the German ones.
@@ -131,6 +132,8 @@ Then open `http://localhost:8098` and sign in with `emi@example.com` and `demo-p
 4. Enter the domain, for example `app.example.com`, and as the target the name or IP address and the port of your service.
 5. Click **Host anlegen**.
 
+For well-known apps such as Nextcloud, Home Assistant or Jellyfin, choose a **Vorlage** (template) first. It fills in the port and suitable settings and tells you what to change in the app. **Als Vorlage speichern** keeps a finished host for next time.
+
 The host is reachable right away. The certificate follows shortly after by itself, from then on `http://` leads to `https://`. Fairway renews it as soon as a third of its lifetime is left.
 
 Without a domain the interface is deliberately only open on the server itself. From your computer you get there through an SSH tunnel, then the address from step 1 works there too:
@@ -210,9 +213,24 @@ docker compose down
 docker compose up -d
 ```
 
-## Behind Cloudflare or another proxy
+## Behind Cloudflare
 
-If something else sits in front of Fairway, all visitors seem to come from there. Enter the networks of that proxy under **Einstellungen › Vorgeschaltete Proxys**. Only from these addresses does Fairway take the real IP address from `X-Forwarded-For`, it discards all other claims. Without this entry the [protection](protection.md) would block the whole proxy instead of a single attacker.
+If the DNS record of a domain is set to **Proxied** at Cloudflare, every request comes from Cloudflare and no longer from the visitor. Then choose under **Cloudflare davor** in the host:
+
+- **Ja**: Fairway takes the real IP address of the visitor and whether they came over HTTPS. This applies to requests, blocks, limits, access lists and the service behind it.
+- **Ja, nur darüber**: The same, and whoever bypasses Cloudflare and comes straight to your server is turned away. Only the networks under **Schutz › Ausnahmen** still may.
+
+Fairway only believes such claims from the [networks of Cloudflare](https://www.cloudflare.com/ips/). It removes them from everyone else, so that your service does not fall for forged ones either. The list of networks is built in. As long as a host uses the switch, Fairway fetches the current one from `www.cloudflare.com` once a day. If you forget the switch, the **Übersicht** says so after a few requests.
+
+**Certificate**: The easiest way is to create an origin certificate at Cloudflare, upload it under **Zertifikate**, choose **Eigenes Zertifikat** in the host and set **SSL/TLS** at Cloudflare to **Full (strict)**. Let’s Encrypt works too. If **Always Use HTTPS** is on at Cloudflare, turn it off until the first certificate is there. Renewing works with it afterwards.
+
+**Tunnel**: With `cloudflared` the requests come from your own network. Enter the network of the tunnel under **Einstellungen › Vorgeschaltete Proxys**, you do not need the switch in the host then.
+
+**IPv6**: If the DNS record also has an IPv6 address, the Docker network needs [IPv6](#ipv6) as well. Otherwise Fairway only sees the address of Docker and does not recognise Cloudflare.
+
+## Behind another proxy
+
+If a proxy of your own sits in front of Fairway, all visitors seem to come from there. Enter its network under **Einstellungen › Vorgeschaltete Proxys**. Only from these addresses does Fairway take the real IP address from `X-Forwarded-For`, it discards all other claims. Without this entry the [protection](protection.md) would block the whole proxy instead of a single attacker.
 
 ## If something does not work
 
@@ -220,6 +238,7 @@ If something else sits in front of Fairway, all visitors seem to come from there
 - **“port is already allocated” when starting**: Another program uses port 80 or 443, often a web server or the old proxy. `sudo ss -ltnp 'sport = :80'` shows which one.
 - **Visitors see “The service cannot be reached right now”**: Fairway does not get to the target. The reason is shown under **Hosts**. In Docker the shared network is usually missing.
 - **An app no longer gets through**: Maybe the check holds it up. **Anfragen** shows the reason, [paths without the check](protection.md#apps-and-interfaces) let it through again.
+- **Everyone sees an error page with the reason “Only via Cloudflare”**: The DNS record is not set to **Proxied** at Cloudflare, or the Docker network lacks [IPv6](#ipv6).
 - **You are blocked yourself**: `sudo fairway unban` shows all blocked addresses, with an address behind it the command releases it.
 - **Forgotten password**: `sudo fairway password emi@example.com` sets a new one and shows it.
 - **Something else**: `sudo fairway logs` shows what Fairway reported last. You can open an [issue](https://github.com/MaximilianGT500/fairway/issues) with that, English is fine.

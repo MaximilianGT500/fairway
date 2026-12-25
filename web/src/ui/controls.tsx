@@ -167,6 +167,28 @@ export function Segments<T extends string>({
   )
 }
 
+export function Choice<T extends string>({
+  label,
+  value,
+  options,
+  hint,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: Option<T>[]
+  hint: string
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-sm font-medium">{label}</span>
+      <Segments label={label} value={value} options={options} onChange={onChange} />
+      <p className="max-w-prose text-xs text-faint">{hint}</p>
+    </div>
+  )
+}
+
 export function SearchField({
   value,
   onChange,

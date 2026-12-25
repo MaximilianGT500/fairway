@@ -14,24 +14,25 @@
 
 The [installation script](installation.md#with-the-installation-script) sets it up. All commands need `sudo`.
 
-| Command                     | What it does                                                     |
-| --------------------------- | ---------------------------------------------------------------- |
-| `fairway status`            | Show state, version and address, also whether there is an update |
-| `fairway logs`              | Follow the log, stop with Ctrl+C                                 |
-| `fairway start`             | Start Fairway                                                    |
-| `fairway stop`              | Stop Fairway                                                     |
-| `fairway restart`           | Restart Fairway                                                  |
-| `fairway env`               | Open, check and apply the [`.env`](env.md)                       |
-| `fairway update`            | Back up the data and update to the newest version                |
-| `fairway import [folder]`   | [Take over an NginxProxyManager](moving.md)                      |
-| `fairway domain <name>`     | Make the interface reachable at a domain                         |
-| `fairway backup [folder]`   | Back up the data while Fairway keeps running                     |
-| `fairway restore <file>`    | Restore a backup                                                 |
-| `fairway code`              | Show the setup code for the first account                        |
-| `fairway users`             | Show all accounts                                                |
-| `fairway password <e-mail>` | Reset a forgotten password                                       |
-| `fairway unban [address]`   | Show blocked addresses or release one                            |
-| `fairway uninstall`         | Remove Fairway, the data stays                                   |
+| Command                     | What it does                                                              |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `fairway status`            | Show state, version and address, also whether there is an update          |
+| `fairway logs`              | Follow the log, stop with Ctrl+C                                          |
+| `fairway start`             | Start Fairway                                                             |
+| `fairway stop`              | Stop Fairway                                                              |
+| `fairway restart`           | Restart Fairway                                                           |
+| `fairway env`               | Open, check and apply the [`.env`](env.md)                                |
+| `fairway update`            | Back up the data and update to the newest version                         |
+| `fairway import [folder]`   | [Take over an NginxProxyManager](moving.md)                               |
+| `fairway domain <name>`     | Make the interface reachable at a domain                                  |
+| `fairway backup [folder]`   | Back up the data while Fairway keeps running                              |
+| `fairway restore <file>`    | Restore a backup                                                          |
+| `fairway code`              | Show the setup code for the first account                                 |
+| `fairway users`             | Show all accounts                                                         |
+| `fairway password <e-mail>` | Reset a forgotten password                                                |
+| `fairway second <e-mail>`   | Switch off the [second factor](signing-in.md#second-factor) of an account |
+| `fairway unban [address]`   | Show blocked addresses or release one                                     |
+| `fairway uninstall`         | Remove Fairway, the data stays                                            |
 
 Without the script the container has the same commands for accounts, backups and blocks, for example `docker compose exec fairway fairway users`.
 
@@ -90,6 +91,8 @@ sudo fairway password emi@example.com
 
 The command sets a new password, shows it and signs out all devices of this account. `sudo fairway users` shows which accounts there are.
 
+If the phone with the second factor is gone and no backup code is left, `sudo fairway second emi@example.com` helps.
+
 ## Locked yourself out
 
 If the [protection](protection.md#blocking) caught you, release your address on the server:
@@ -106,17 +109,19 @@ Everything is in the folder `data` next to the `compose.yaml`, so in `/opt/fairw
 
 Do not copy `fairway.db` while Fairway is running, the latest changes might be missing. Use `sudo fairway backup` for that.
 
-| What                                    | How long                             |
-| --------------------------------------- | ------------------------------------ |
-| Hosts, accounts, settings, certificates | Until you delete them                |
-| Numbers per host in 5-minute steps      | 2 days                               |
-| Numbers per host and hour               | 35 days                              |
-| Log of changes                          | The last 5,000 entries               |
-| Blocked addresses                       | Until the block ends                 |
-| Checked addresses of search engines     | 7 days                               |
-| Single requests                         | Only in memory, the most recent ones |
+| What                                    | How long                                          |
+| --------------------------------------- | ------------------------------------------------- |
+| Hosts, accounts, settings, certificates | Until you delete them                             |
+| Numbers per host in 5-minute steps      | 2 days                                            |
+| Numbers per host and hour               | 35 days                                           |
+| Values of the server                    | 3 hours per minute, 8 days per quarter of an hour |
+| Sign-ins with browser and IP address    | 30 days or until signing out                      |
+| Log of changes                          | The last 5,000 entries                            |
+| Blocked addresses                       | Until the block ends                              |
+| Checked addresses of search engines     | 7 days                                            |
+| Single requests                         | Only in memory, the most recent ones              |
 
-If you do not want to see single requests at all, turn them off under **Einstellungen**.
+Fairway keeps single requests censored or not at all if you like, see [privacy mode](monitoring.md#privacy-mode).
 
 ## Log
 

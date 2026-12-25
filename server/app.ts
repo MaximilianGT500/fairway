@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -5,13 +6,18 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { compress } from 'hono/compress'
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { deleteCookie, getCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
+import { stream } from 'hono/streaming'
 import { ZodError } from 'zod'
-import type { HostInput, Session, Span, User } from '../shared/types.ts'
+import { OPEN, type HostInput, type HostTemplate, type Span } from '../shared/types.ts'
 import { checkPassword, hashPassword, loginHash, toUser, type Auth } from './auth.ts'
+import type { Clouds } from './cloud.ts'
 import type { Control } from './control.ts'
+import type { LiveWatch } from './live.ts'
+import { keyHash, mayRead, METRICS_KEY } from './metrics.ts'
+import { callerOf, COOKIE, createLogin, type LoginWorld, type Variables } from './login/routes.ts'
 import { ImportError } from './import/found.ts'
 import { createImports } from './import/index.ts'
 import { addImportRoutes, UPLOAD_PATH } from './import/routes.ts'
@@ -20,26 +26,24 @@ import { ProxyError } from './proxy/engine.ts'
 import { requestId } from './proxy/pages.ts'
 import { configText, type Plan } from './proxy/plan.ts'
 import { field, gone, Refusal } from './refusal.ts'
+import { parseRequests } from './requests.ts'
 import {
   accessInput,
   certificateInput,
   hostInput,
-  loginInput,
   measureInput,
   passwordInput,
   settingsInput,
   setupInput,
   streamInput,
+  templateInput,
   userChange,
   userInput,
 } from './rules.ts'
 import { addShieldRoutes, PREVIEW_PATH } from './shield/routes.ts'
 import type { Shield } from './shield/watch.ts'
 import type { Store } from './store.ts'
-import { parseRequests, type Views } from './views.ts'
-
-const COOKIE = 'fairway'
-const LOOPBACK = /^(?:(?:::ffff:)?127\.|::1$)/
+import type { Views } from './views.ts'
 
 export interface World {
   webRoot: string
@@ -51,13 +55,15 @@ export interface World {
   views: Views
   measures: Measures
   shield: Shield
+  live: LiveWatch
+  clouds: Pick<Clouds, 'notes'>
+  metrics: () => string
   ask: (command: string) => Promise<string>
   running: () => boolean
   plan: () => Plan | null
   ownPorts: number[]
+  login: Pick<LoginWorld, 'passkeys' | 'second' | 'providers'>
 }
-
-type Variables = { user: User }
 
 export function createApp(world: World) {
   const { store, auth, control, views, measures } = world
@@ -98,21 +104,15 @@ export function createApp(world: World) {
   })
   app.get('/healthz', (c) => c.json({ ok: world.running() }, world.running() ? 200 : 503))
 
-  const sessionOf = (user: User | null): Session => ({ user, setup: auth.fresh(), version: world.version, demo: world.demo })
-  const enter = async (c: Context, user: User) => {
-    const { token, expires } = await inLine(() => auth.open(user))
-    const secure = c.req.header('x-forwarded-proto') === 'https' || new URL(c.req.url).protocol === 'https:'
-    setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Strict', path: '/', secure, expires })
-    return c.json(sessionOf(user))
-  }
-  const caller = (c: Context) => {
-    const address = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
-    return (LOOPBACK.test(address ?? '') && c.req.header('x-real-ip')) || (address ?? 'unbekannt')
-  }
-  const guard = (keys: string[]) => {
-    const seconds = auth.wait(keys)
-    if (seconds > 0) throw new Refusal(429, `Zu viele Versuche. Warte noch ${seconds === 1 ? 'eine Sekunde' : `${seconds} Sekunden`}`)
-  }
+  app.get('/metrics', (c) => {
+    if (!store.known(METRICS_KEY)) return c.text('Die Messwerte sind ausgeschaltet\n', 404)
+    if (!mayRead(c.req.header('authorization'), store.known(METRICS_KEY)))
+      return c.text('Der Schlüssel fehlt oder stimmt nicht\n', 401, { 'www-authenticate': 'Bearer' })
+    return c.text(world.metrics(), 200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8', 'cache-control': 'no-store' })
+  })
+
+  const login = createLogin({ ...world.login, store, auth, inLine, version: world.version, demo: world.demo })
+  const { guard, sessionOf } = login
 
   const small = bodyLimit({ maxSize: 512 * 1024 })
   api.use((c, next) => (c.req.path === UPLOAD_PATH ? next() : small(c, next)))
@@ -124,11 +124,11 @@ export function createApp(world: World) {
     await next()
   })
 
-  api.get('/session', (c) => c.json(sessionOf(auth.read(getCookie(c, COOKIE)))))
+  const roads = login.openRoutes(api)
   api.post('/setup', async (c) => {
     const { code, name, email, password } = setupInput.parse(await c.req.json())
     if (!auth.fresh()) throw new Refusal(409, 'Fairway ist schon eingerichtet. Melde dich an')
-    const keys = [`setup ${caller(c)}`]
+    const keys = [`setup ${callerOf(c)}`]
     guard(keys)
     if (code.replace(/[\s-]/g, '').toUpperCase() !== auth.setupCode()) {
       auth.missed(keys)
@@ -149,20 +149,8 @@ export function createApp(world: World) {
       store.note(name, 'Fairway eingerichtet', name)
       return toUser(store.one('select * from users where id = ?', id)!)
     })
-    return enter(c, user)
-  })
-  api.post('/login', async (c) => {
-    const { email, password } = loginInput.parse(await c.req.json())
-    const keys = [`von ${caller(c)}`, `für ${email.toLowerCase()}`]
-    guard(keys)
-    const user = await auth.verify(email, password)
-    if (!user) {
-      auth.missed(keys)
-      throw new Refusal(401, 'E-Mail oder Passwort stimmt nicht')
-    }
-    auth.passed(keys)
-    await inLine(() => store.note(user.name, 'Angemeldet', user.name))
-    return enter(c, user)
+    await login.open(c, user, 'Einrichtung')
+    return c.json(sessionOf(user))
   })
   api.post('/logout', async (c) => {
     await inLine(() => auth.close(getCookie(c, COOKIE)))
@@ -176,6 +164,7 @@ export function createApp(world: World) {
     c.set('user', user)
     await next()
   })
+  login.ownRoutes(api, roads)
   api.put('/password', async (c) => {
     const { current, next } = passwordInput.parse(await c.req.json())
     const { id, name } = c.get('user')
@@ -204,13 +193,64 @@ export function createApp(world: World) {
   const span = (c: Context) => (['hour', 'day', 'week'].includes(c.req.query('span') ?? '') ? (c.req.query('span') as Span) : 'day')
   const idOf = (c: Context) => Number(c.req.param('id')) || 0
 
-  api.get('/overview', (c) => c.json(views.overview(span(c))))
+  api.get('/overview', async (c) => c.json(views.overview(span(c), await world.clouds.notes())))
+  api.get('/machine', (c) => c.json(views.machine(span(c))))
+  api.get('/live', (c) => {
+    const token = getCookie(c, COOKIE)
+    c.header('content-type', 'application/x-ndjson; charset=utf-8')
+    c.header('x-accel-buffering', 'no')
+    return stream(c, async (out) => {
+      const waiting: string[] = world.live.points().map((point) => JSON.stringify(point))
+      let wake = () => undefined as void
+      let open = true
+      const leave = world.live.watch((point) => {
+        waiting.push(JSON.stringify(point))
+        if (waiting.length > 600) open = false
+        wake()
+      })
+      out.onAbort(() => {
+        open = false
+        wake()
+      })
+      try {
+        for (let round = 1; open; round += 1) {
+          if (waiting.length > 0) await out.write(`${waiting.splice(0).join('\n')}\n`)
+          if (round % 15 === 0 && !auth.read(token)) return
+          if (waiting.length === 0) await new Promise<void>((done) => (wake = done))
+        }
+      } finally {
+        leave()
+      }
+    })
+  })
+  const adminOnly = (c: Context<{ Variables: Variables }>) => {
+    if (c.get('user').role !== 'admin') throw new Refusal(403, 'Mit deinem Zugang kannst du das nicht ansehen')
+  }
+  api.get('/metrics-key', (c) => {
+    adminOnly(c)
+    return c.json({ on: store.known(METRICS_KEY) !== null })
+  })
+  api.post('/metrics-key', async (c) => {
+    const key = randomBytes(32).toString('base64url')
+    await inLine(() => {
+      store.keep(METRICS_KEY, keyHash(key))
+      store.note(c.get('user').name, 'Messwerte freigegeben', 'Prometheus')
+    })
+    return c.json({ key })
+  })
+  api.delete('/metrics-key', async (c) => {
+    await inLine(() => {
+      store.keep(METRICS_KEY, null)
+      store.note(c.get('user').name, 'Messwerte gesperrt', 'Prometheus')
+    })
+    return c.json({ ok: true })
+  })
   api.get('/performance', (c) => c.json(views.performance()))
   api.get('/measures', (c) => c.json(measures.list()))
   api.post('/measures', async (c) => c.json(await measures.run(measureInput.parse(await c.req.json()).kind), 201))
   api.get('/events', (c) => c.json(views.events(c.req.query('q') ?? '')))
   api.get('/requests', async (c) => {
-    if (!store.settings().watchRequests) return c.json([])
+    const quiet = store.settings().log === 'off'
     const wanted = (c.req.query('q') ?? '').toLowerCase()
     const status = Number(c.req.query('status')) || 0
     const names = new Map(control.hosts().map(({ id, domains }) => [id, domains[0]!]))
@@ -219,13 +259,14 @@ export function createApp(world: World) {
       .filter(
         (line) =>
           line.host !== store.probeName &&
+          (!quiet || line.hostId !== null) &&
           (!status || Math.floor(line.status / 100) === status) &&
           `${line.host}${line.path} ${line.client} ${requestId(line.at)}`.toLowerCase().includes(wanted),
       )
     return c.json(lines.slice(0, 150))
   })
   api.get('/config', (c) => {
-    if (c.get('user').role !== 'admin') throw new Refusal(403, 'Mit deinem Zugang kannst du das nicht ansehen')
+    adminOnly(c)
     const plan = world.plan()
     return c.json({ text: plan ? configText(plan).replaceAll(store.loginKey, '********').replaceAll(store.passKey, '********') : '' })
   })
@@ -299,6 +340,42 @@ export function createApp(world: World) {
     })
     void certificates.care()
     return c.json({ item: null, live })
+  })
+
+  const templates = () =>
+    store
+      .all<{ id: number; name: string; data: string; created_at: number }>('select * from templates order by name collate nocase')
+      .map(({ id, name, data, created_at }) => ({
+        id,
+        name,
+        data: { ...OPEN, ...JSON.parse(data) } as HostTemplate['data'],
+        createdAt: created_at,
+      }))
+  api.get('/templates', (c) => c.json(templates()))
+  api.post('/templates', async (c) => {
+    const { name, hostId } = templateInput.parse(await c.req.json())
+    const host = control.host(hostId)
+    if (!host) throw gone('Diesen Host')
+    const { id: _id, domains: _domains, enabled: _enabled, createdAt: _created, changedAt: _changed, ...data } = host
+    const saved = await inLine(() => {
+      if (store.one('select 1 from templates where name = ?', name)) throw field('name', 'Eine Vorlage mit diesem Namen gibt es schon')
+      const { id } = store.run('insert into templates (name, data, created_at) values (?, ?, ?)', name, JSON.stringify(data), Date.now())
+      store.note(c.get('user').name, 'Vorlage angelegt', name)
+      return id
+    })
+    return c.json(
+      templates().find(({ id }) => id === saved),
+      201,
+    )
+  })
+  api.delete('/templates/:id', async (c) => {
+    const template = templates().find(({ id }) => id === idOf(c))
+    if (!template) throw gone('Diese Vorlage')
+    await inLine(() => {
+      store.run('delete from templates where id = ?', template.id)
+      store.note(c.get('user').name, 'Vorlage gelöscht', template.name)
+    })
+    return c.json({ ok: true })
   })
 
   api.get('/streams', (c) => c.json(views.streams()))
@@ -432,6 +509,7 @@ export function createApp(world: World) {
     return c.json({ item: store.settings(), live })
   })
 
+  login.adminRoutes(api)
   addShieldRoutes(api, { store, control, shield: world.shield })
   addImportRoutes(api, createImports({ store, control, ownPorts: world.ownPorts, uiPort: world.ownPorts.at(-1)! }))
 

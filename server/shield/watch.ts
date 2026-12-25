@@ -1,6 +1,6 @@
 import { lookup, reverse } from 'node:dns/promises'
 import { isIPv4 } from 'node:net'
-import type { Ban, Reason, ShieldBucket, ShieldView } from '../../shared/types.ts'
+import { OPEN, type Ban, type Guard, type Reason, type ShieldBucket, type ShieldView } from '../../shared/types.ts'
 import type { Control } from '../control.ts'
 import { STRIKES } from '../proxy/shield.ts'
 import type { Store } from '../store.ts'
@@ -70,9 +70,12 @@ const BLANK: Record<Reason, number> = {
   scraper: 0,
   limit: 0,
   ban: 0,
+  direct: 0,
   check: 0,
   passed: 0,
 }
+const GUARDS = Object.keys(OPEN) as (keyof Guard)[]
+const guardOf = (host: Guard) => Object.fromEntries(GUARDS.map((key) => [key, host[key]])) as unknown as Guard
 const GROUPS: Partial<Record<Reason, Exclude<keyof ShieldBucket, 'at'>>> = {
   ai: 'bots',
   scraper: 'bots',
@@ -220,19 +223,12 @@ export function createShield({ store, control, ask, dropped, lookups = DNS }: Sh
         hosts: control
           .hosts()
           .filter(({ kind }) => kind === 'proxy')
-          .map(({ id, domains, enabled, blockAttacks, ai, scrapers, check, free, limit, harden, ownErrors, pause }) => ({
+          .map(({ id, domains, enabled, blockAttacks, ...host }) => ({
             id,
             name: domains[0]!,
             enabled,
             blockAttacks,
-            ai,
-            scrapers,
-            check,
-            free,
-            limit,
-            harden,
-            ownErrors,
-            pause,
+            ...guardOf(host),
             refused: perHost.get(id) ?? 0,
           }))
           .toSorted((a, b) => a.name.localeCompare(b.name, 'de')),

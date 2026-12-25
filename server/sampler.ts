@@ -76,10 +76,13 @@ export function createSampler(
   control: Pick<Control, 'inLine'>,
   ask: (command: string) => Promise<string>,
   now = () => Date.now(),
+  askOld: (command: string) => Promise<string[]> = () => Promise.resolve([]),
 ) {
   const before = new Map<string, Change>()
   const states = new Map<number, State>()
   const streams = new Map<number, { state: State; connections: number }>()
+  const totals = new Map<number, Count>()
+  let sockets = new Map<number, number>()
   let pulses: Pulse[] = []
   let moved: number | null = null
   let info: Record<string, string> | null = null
@@ -104,6 +107,28 @@ export function createSampler(
         count.bytes,
         Math.round(count.ms),
       )
+  }
+
+  const add = (hostId: number, count: Count) => {
+    const sum = totals.get(hostId) ?? { good: 0, refused: 0, failed: 0, bytes: 0, ms: 0 }
+    totals.set(hostId, {
+      good: sum.good + count.good,
+      refused: sum.refused + count.refused,
+      failed: sum.failed + count.failed,
+      bytes: sum.bytes + count.bytes,
+      ms: sum.ms + count.ms,
+    })
+  }
+
+  const countSockets = async () => {
+    const texts = await Promise.all([ask('show table sockets').then((text) => [text]), askOld('show table sockets').catch(() => [])])
+    const next = new Map<number, number>()
+    for (const [, id, open] of texts
+      .flat()
+      .join('\n')
+      .matchAll(/key=[a-z](\d+) .*conn_cur=(\d+)/g))
+      next.set(Number(id), (next.get(Number(id)) ?? 0) + Number(open))
+    sockets = next
   }
 
   const step = (key: string, row: Row): Change | null => {
@@ -133,6 +158,7 @@ export function createSampler(
       ask('show info').then(parseInfo),
     ])
     info = facts
+    await countSockets()
     states.clear()
     const sums = new Map<number, Change>()
     for (const row of servers) {
@@ -198,8 +224,14 @@ export function createSampler(
     }
     first = false
     return () => {
-      for (const [id, sum] of sums) book(id, sum)
-      if (change) book(0, { ...change, ms: time.ms })
+      for (const [id, sum] of sums) {
+        book(id, sum)
+        add(id, sum)
+      }
+      if (change) {
+        book(0, { ...change, ms: time.ms })
+        add(0, { ...change, ms: time.ms })
+      }
     }
   }
 
@@ -220,12 +252,15 @@ export function createSampler(
     pulses: () => pulses,
     info: () => info,
     dropped: () => dropped,
+    totals: () => totals,
+    openSockets: (id?: number) => (id === undefined ? [...sockets.values()].reduce((sum, open) => sum + open, 0) : (sockets.get(id) ?? 0)),
     host: (id: number) => states.get(id) ?? null,
     stream: (id: number) => streams.get(id) ?? null,
     forget() {
       info = null
       states.clear()
       streams.clear()
+      sockets.clear()
     },
     tidy() {
       for (const { size, keep } of SPANS) store.run('delete from traffic where span = ? and at < ?', size, Math.floor(now() / 1000) - keep)

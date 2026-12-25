@@ -74,7 +74,7 @@ Wer es immer wieder versucht, kommt eine Weile gar nicht mehr durch. Gezählt we
 - Eine Adresse oder ein ganzes Netz sperrst du mit **Adresse sperren** auch von Hand, auf Wunsch ohne Ende.
 - **Freigeben** hebt eine Sperre sofort auf. Kommst du selbst nicht mehr an die Oberfläche, geht es auf dem Server mit `sudo fairway unban 198.51.100.23`.
 
-Steht noch ein Proxy wie Cloudflare vor Fairway, trag zuerst sein Netz unter **Einstellungen › Vorgeschaltete Proxys** ein. Sonst sieht Fairway nur dessen Adresse.
+Steht Cloudflare vor einer Domain, schalte es zuerst [beim Host](installation.md#hinter-cloudflare) ein, bei einem anderen Proxy trägst du sein Netz [in den Einstellungen](installation.md#hinter-einem-anderen-proxy) ein. Sonst sieht Fairway statt des Angreifers nur den Proxy. Adressen von Cloudflare sperrt es deshalb nie von selbst. Wer hinter einem Proxy gesperrt ist, bekommt die Antwort 403 statt einer getrennten Verbindung, weil sich dort viele Besucher eine teilen.
 
 ## Alarm
 
@@ -90,7 +90,7 @@ Läuft gerade eine Flut von Bots auf, klick auf **Schutz › Alarm einschalten**
 
 - Wer gesperrt ist, steht mit Adresse und Grund in der Datenbank, bis die Sperre endet.
 - Geprüfte Adressen von Suchmaschinen behält Fairway sieben Tage.
-- Von allem anderen speichert Fairway nur Zahlen je Host und Stunde, 35 Tage lang. Die Adressen der Besucher liegen nur im Arbeitsspeicher.
+- Von allem anderen speichert Fairway nur Zahlen je Host und Stunde, 35 Tage lang. Einzelne Anfragen liegen nur im Arbeitsspeicher, auf Wunsch [zensiert oder gar nicht](ueberwachung.md#datenschutzmodus).
 
 ## Wo der Schutz aufhört
 

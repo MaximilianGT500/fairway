@@ -2,8 +2,15 @@ import { resolve } from 'node:path'
 import { createAuth } from './auth.ts'
 import { createApp } from './app.ts'
 import type { CertificateWorld } from './certificates.ts'
+import { createClouds } from './cloud.ts'
 import { createControl } from './control.ts'
 import { createMeasures } from './measure.ts'
+import { createPasskeys } from './login/passkeys.ts'
+import { createProviders, type Endpoints } from './login/providers.ts'
+import { createSecond } from './login/second.ts'
+import { createLive } from './live.ts'
+import { createMachine, realSource, type MachineSource } from './machine.ts'
+import { metricsText } from './metrics.ts'
 import type { Names } from './names.ts'
 import { Engine, hasIpv6, hotMemory } from './proxy/engine.ts'
 import { sameShape, type Plan } from './proxy/plan.ts'
@@ -24,9 +31,12 @@ export interface Options {
   directory?: string | undefined
   quiet?: boolean
   names?: Names
+  source?: MachineSource
+  endpoints?: Endpoints
   order?: CertificateWorld['order']
   measuring?: { program?: string; seconds?: number }
   lookups?: Lookups
+  fetchClouds?: typeof fetch
   demo?: boolean
 }
 
@@ -44,9 +54,12 @@ export async function createFairway(options: Options) {
     directory,
     quiet = false,
     names,
+    source,
+    endpoints,
     order,
     measuring,
     lookups,
+    fetchClouds,
     demo = false,
   } = options
   const store = openStore(data === ':memory:' ? data : resolve(data, 'fairway.db'))
@@ -76,7 +89,14 @@ export async function createFairway(options: Options) {
     ...(names ? { names } : {}),
     ...(order ? { order } : {}),
   })
-  const sampler = createSampler(store, control, (command) => engine.ask(command))
+  const sampler = createSampler(
+    store,
+    control,
+    (command) => engine.ask(command),
+    undefined,
+    (command) => engine.askOld(command),
+  )
+  const machine = createMachine(store, source ?? realSource(data === ':memory:' ? '/' : resolve(data)))
   const shield = createShield({
     store,
     control,
@@ -84,10 +104,12 @@ export async function createFairway(options: Options) {
     dropped: sampler.dropped,
     ...(lookups ? { lookups } : {}),
   })
+  const clouds = createClouds({ store, control, ask: (command) => engine.ask(command), ...(fetchClouds ? { fetch: fetchClouds } : {}) })
   const views = createViews({
     store,
     control,
     sampler,
+    machine,
     facts: { version: engine.version(), library: engine.library() },
     running: () => running,
   })
@@ -99,6 +121,13 @@ export async function createFairway(options: Options) {
     worker: async () => Number(parseInfo(await engine.ask('show info')).Pid),
     write: control.inLine,
     ...measuring,
+  })
+
+  const live = createLive({
+    ask: (command) => (running ? engine.ask(command, 2000) : Promise.reject(new Error('HAProxy läuft nicht'))),
+    machine,
+    sockets: () => sampler.openSockets(),
+    measuring: measures.running,
   })
 
   const look = async (tick = false) => {
@@ -141,26 +170,41 @@ export async function createFairway(options: Options) {
       views,
       measures,
       shield,
+      live,
+      clouds,
+      metrics: () =>
+        metricsText({ version, running: () => running, hosts: views.hosts, certificates: control.certificates.list, sampler, machine }),
       ask: (command) => engine.ask(command),
       running: () => running,
       plan: () => plan,
       ownPorts: [httpPort, httpsPort, port],
+      login: { passkeys: createPasskeys(store), second: createSecond(store), providers: createProviders(store, { endpoints }) },
     }),
     auth,
     control,
     engine,
     store,
     shield,
+    clouds,
     look,
+    live,
+    machine,
     async start() {
       await control.sync()
       await look()
       await control.inLine(control.certificates.hurryAll)
       void control.certificates.care()
       every(PULSE, () => look(true))
+      every(1000, live.look)
+      every(PULSE, () => control.inLine(() => machine.book(PULSE / 1000)))
       every(PULSE, () => (running ? shield.look().catch(() => undefined) : undefined))
       every(10_000, control.refreshNames)
       every(MINUTE, control.certificates.care)
+      if (!demo) {
+        void clouds.care()
+        every(10 * MINUTE, () => clouds.care())
+      }
+      every(60 * MINUTE, () => control.inLine(machine.tidy))
       every(60 * MINUTE, sampler.tidy)
       every(60 * MINUTE, shield.tidy)
     },

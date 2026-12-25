@@ -7,6 +7,9 @@ import type { Store } from './store.ts'
 
 const MINUTE = 60 * 1000
 const DAY = 24 * 60 * MINUTE
+const ON_THE_WAY = ['unauthorized', 'connection', 'tls']
+const BEHIND_CLOUDFLARE =
+  'Let’s Encrypt kommt über Cloudflare nicht bis zu Fairway. Schalte dort „Always Use HTTPS“ aus, bis das Zertifikat da ist, oder lade ein Ursprungszertifikat von Cloudflare hoch'
 const WAITS = [10 * MINUTE, 60 * MINUTE, 3 * 60 * MINUTE, 12 * 60 * MINUTE, DAY]
 
 export interface CertificateRow {
@@ -97,6 +100,12 @@ export function createCertificates({
 
   const account = () => createPrivateKey(store.secret(`account ${directory()}`, () => keyText(freshKey())))
 
+  const reasonFor = (row: CertificateRow, error: unknown) => {
+    if (!(error instanceof AcmeError)) return 'Beim Holen ist etwas schiefgegangen'
+    const clouded = hosts().some(({ cloudflare, domains }) => cloudflare !== 'off' && listOf(domains) === row.domains)
+    return clouded && ON_THE_WAY.includes(error.kind) ? BEHIND_CLOUDFLARE : error.message
+  }
+
   const fetchOne = async (row: CertificateRow) => {
     const { email } = store.settings()
     const domains = domainsOf(row)
@@ -110,7 +119,7 @@ export function createCertificates({
       })
       if (!kept) return
     } catch (error) {
-      const reason = error instanceof AcmeError ? error.message : 'Beim Holen ist etwas schiefgegangen'
+      const reason = reasonFor(row, error)
       if (!(error instanceof AcmeError)) console.error(error)
       const wait = Math.max(WAITS[Math.min(row.failures, WAITS.length - 1)]!, ((error as AcmeError).retryAfter ?? 0) * 1000)
       await write(() => {

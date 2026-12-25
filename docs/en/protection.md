@@ -74,7 +74,7 @@ Whoever keeps trying does not get through at all for a while. Attacks, the searc
 - With **Adresse sperren** you block an address or a whole network by hand, without an end if you like.
 - **Freigeben** lifts a block at once. If you no longer reach the interface yourself, it works on the server with `sudo fairway unban 198.51.100.23`.
 
-If a proxy like Cloudflare sits in front of Fairway, enter its network under **Einstellungen › Vorgeschaltete Proxys** first. Otherwise Fairway only sees that address.
+If Cloudflare sits in front of a domain, switch it on [in the host](installation.md#behind-cloudflare) first, for another proxy enter its network [in the settings](installation.md#behind-another-proxy). Otherwise Fairway only sees the proxy instead of the attacker. That is why it never blocks addresses of Cloudflare by itself. Behind a proxy a blocked visitor gets the answer 403 instead of a closed connection, because many visitors share one there.
 
 ## Alarm
 
@@ -90,7 +90,7 @@ If a flood of bots is coming in right now, click **Schutz › Alarm einschalten*
 
 - Blocked addresses are in the database with the reason until the block ends.
 - Fairway keeps checked addresses of search engines for seven days.
-- Of everything else Fairway only stores numbers per host and hour, for 35 days. The addresses of visitors only stay in memory.
+- Of everything else Fairway only stores numbers per host and hour, for 35 days. Single requests only stay in memory, [censored or not at all](monitoring.md#privacy-mode) if you like.
 
 ## Where the protection ends
 

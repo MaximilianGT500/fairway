@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { CLOUDFLARE } from '../server/cloud.ts'
 import { recentEnough } from '../server/proxy/engine.ts'
 import { networkMasks, parseNetwork } from '../server/proxy/networks.ts'
 import { configText, planFor, quote, type Wishes } from '../server/proxy/plan.ts'
@@ -23,6 +24,7 @@ const wishes = (more: Partial<Wishes> = {}): Wishes => ({
   challenges: new Map(),
   settings: DEFAULT_SETTINGS,
   bans: [],
+  clouds: CLOUDFLARE,
   crawlers: new Map(),
   loginKey: 'c2NobHVlc3NlbA==',
   passKey: 'cHJ1ZWZ1bmc=',
@@ -48,6 +50,17 @@ test('ein einfacher Host nimmt den kurzen Weg, ein geschützter den langen', () 
   assert.match(maps.hosts.get('b.example.com')!, /^g2\.x\.0\./)
   assert.ok([...servers.keys()].some((name) => name.startsWith('targets/p1.')))
   assert.ok([...servers.keys()].some((name) => name.startsWith('guarded/g2.')))
+})
+
+test('Cloudflare und Datenschutz lassen einen einfachen Host auf dem kurzen Weg', () => {
+  const more = { cloudflare: 'only', log: 'off' } as const
+  const { maps, base } = planFor(wishes({ hosts: [host(1, ['a.example.com'], more), host(2, ['b.example.com'], { log: 'full' })] }), around)
+  assert.match(maps.hosts.get('a.example.com')!, /^p1\.gqN\.0\./)
+  assert.match(maps.hosts.get('b.example.com')!, /^p2\.\.0\./)
+  assert.equal(maps.clouds.size, CLOUDFLARE.length)
+  assert.match(base, /cf-connecting-ip/)
+  const { base: without } = planFor(wishes({ hosts: [host(1, ['a.example.com'], { ...more, enabled: false })] }), around)
+  assert.doesNotMatch(without, /cf-connecting-ip|txn\.client/)
 })
 
 test('Platzhalter und Pfade landen in ihren eigenen Karten', () => {
