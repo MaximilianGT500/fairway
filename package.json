@@ -30,7 +30,7 @@
   "dependencies": {
     "@hono/node-server": "^2.2.0",
     "@simplewebauthn/server": "^14.2.1",
-    "hono": "^5.0.5",
+    "hono": "^5.0.6",
     "oauth4webapi": "^3.8.9",
     "zod": "^4.6.7"
   },
@@ -40,7 +40,7 @@
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@simplewebauthn/browser": "^14.2.0",
     "@tailwindcss/vite": "^4.3.5",
-    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
